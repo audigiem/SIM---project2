@@ -25,6 +25,12 @@ library(e1071)  # For skewness and kurtosis
 
 
 ## Load dataset
+# Create directory for outputs and figures
+if (!dir.exists("outputs")) dir.create("outputs")
+if (!dir.exists("outputs/figures/profilingFeatureSelection")) dir.create("outputs/figures/profilingFeatureSelection")
+if (!dir.exists("outputs/figures/profilingFeatureSelection/profilingFeatureSelection")) dir.create("outputs/figures/profilingFeatureSelection/profilingFeatureSelection")
+
+
 # Load the cleaned dataset from previous step
 data_clean <- readRDS("aug_train_cleaned.rds")
 
@@ -50,7 +56,7 @@ cat("\nImbalance ratio (0:1):", round(imbalance_ratio, 2), "\n")
 cat("Dataset is", ifelse(imbalance_ratio > 1.5, "IMBALANCED", "relatively balanced"), "\n")
 
 # Visualization
-ggplot(data_clean, aes(x = factor(target), fill = factor(target))) +
+target_var_distrib <- ggplot(data_clean, aes(x = factor(target), fill = factor(target))) +
   geom_bar() +
   geom_text(stat = 'count', aes(label = after_stat(count)), vjust = -0.5) +
   scale_fill_manual(values = c("0" = "steelblue", "1" = "coral")) +
@@ -61,7 +67,11 @@ ggplot(data_clean, aes(x = factor(target), fill = factor(target))) +
        fill = "Target") +
   theme_minimal() +
   theme(legend.position = "bottom")
+print(target_var_distrib)
 
+# Save the plot
+ggsave("outputs/figures/profilingFeatureSelection/01_target_variable_distribution.png", 
+       plot = target_var_distrib, width = 6, height = 4)
 
 cat("\n=== Numeric Variables Profiling ===\n\n")
 
@@ -117,7 +127,12 @@ for (var in numeric_vars) {
   plots_list[[var]] <- p
 }
 
-do.call(grid.arrange, c(plots_list, ncol = 2))
+# Create a grob from the list of ggplot objects without drawing immediately
+g_num_box <- do.call(arrangeGrob, c(plots_list, ncol = 2))
+
+# Save the arranged plot
+ggsave("outputs/figures/profilingFeatureSelection/02_numeric_boxplots_by_target.png", plot = g_num_box,
+    width = 12, height = 8, dpi = 150)
 
 
 cat("\n=== Categorical Variables Profiling ===\n\n")
@@ -169,7 +184,9 @@ for (var in key_cat_vars) {
 
 for (i in seq(1, length(plots_list2), by = 2)) {
   if (i + 1 <= length(plots_list2)) {
-    grid.arrange(plots_list2[[i]], plots_list2[[i + 1]], ncol = 2)
+    g_arr <- grid.arrange(plots_list2[[i]], plots_list2[[i + 1]], ncol = 2)
+    ggsave(paste0("outputs/figures/profilingFeatureSelection/03_categorical_distribution_", i, "_", i+1, ".png"), plot = g_arr,
+           width = 12, height = 6, dpi = 150)
   } else {
     print(plots_list2[[i]])
   }
@@ -188,6 +205,7 @@ cat("Correlation matrix:\n")
 print(round(cor_matrix, 3))
 
 # Visualize correlation matrix
+png("outputs/figures/profilingFeatureSelection/05_correlation_matrix.png", width = 1000, height = 1000, res = 120)
 corrplot(cor_matrix, 
          method = "color",
          type = "upper",
@@ -197,6 +215,7 @@ corrplot(cor_matrix,
          number.cex = 0.7,
          title = "Correlation Matrix - Numeric Variables",
          mar = c(0, 0, 2, 0))
+dev.off()
 
 # Correlation with target
 cat("\n=== Correlation with Target ===\n")
@@ -208,6 +227,7 @@ cat("\nAbsolute correlation with target (sorted):\n")
 print(round(target_cor_sorted, 4))
 
 # Visualize correlation with target
+png("outputs/figures/profilingFeatureSelection/06_correlation_with_target.png", width = 1000, height = 600, res = 120)
 barplot(target_cor[order(abs(target_cor), decreasing = TRUE)],
         main = "Correlation with Target Variable",
         las = 2,
@@ -215,6 +235,7 @@ barplot(target_cor[order(abs(target_cor), decreasing = TRUE)],
                      "steelblue", "coral"),
         ylim = c(-0.3, 0.3))
 abline(h = 0, lty = 2)
+dev.off()
 
 
 cat("\n=== Categorical Variables vs Target (Chi-square Tests) ===\n\n")
@@ -263,7 +284,7 @@ cat("*   p < 0.10 (marginally significant)\n")
 cat("NS  p >= 0.10 (not significant)\n")
 
 # Visualize Cramer's V
-ggplot(chi_results, aes(x = reorder(Variable, Cramers_V), y = Cramers_V, 
+ass_strength_target <- ggplot(chi_results, aes(x = reorder(Variable, Cramers_V), y = Cramers_V, 
                         fill = Significant)) +
   geom_bar(stat = "identity") +
   coord_flip() +
@@ -274,6 +295,10 @@ ggplot(chi_results, aes(x = reorder(Variable, Cramers_V), y = Cramers_V,
        fill = "Significance") +
   theme_minimal()
 
+print(ass_strength_target)
+
+ggsave("outputs/figures/profilingFeatureSelection/07_association_strength_target.png", plot = ass_strength_target,
+       width = 10, height = 6, dpi = 150)
 
 cat("\n=== Target Proportions by Categorical Variables ===\n\n")
 
@@ -309,6 +334,8 @@ for (var in significant_vars[1:min(5, length(significant_vars))]) {
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
   
   print(p)
+  ggsave(paste0("outputs/figures/profilingFeatureSelection/08_target_proportions_by_", var, ".png"), 
+         plot = p, width = 8, height = 5)
 }
 
 
@@ -424,6 +451,8 @@ if (!is.null(catdes_result$category$`Not_Looking`)) {
     theme_minimal()
   
   print(p1)
+  ggsave("outputs/figures/profilingFeatureSelection/06_top_characteristics_not_looking.png", plot = p1,
+         width = 10, height = 6, dpi = 150)
 }
 
 if (!is.null(catdes_result$category$`Looking`)) {
@@ -450,6 +479,8 @@ if (!is.null(catdes_result$category$`Looking`)) {
     theme_minimal()
   
   print(p2)
+  ggsave("outputs/figures/profilingFeatureSelection/07_top_characteristics_looking.png", plot = p2,
+         width = 10, height = 6, dpi = 150)
 }
 
 
@@ -691,7 +722,7 @@ cat("Numeric variables ranked by importance:\n")
 print(numeric_importance)
 
 # Visualize
-ggplot(numeric_importance, aes(x = reorder(Variable, Composite_Score), 
+num_var_importance <- ggplot(numeric_importance, aes(x = reorder(Variable, Composite_Score), 
                                y = Composite_Score, fill = Significant)) +
   geom_bar(stat = "identity") +
   coord_flip() +
@@ -701,6 +732,10 @@ ggplot(numeric_importance, aes(x = reorder(Variable, Composite_Score),
        x = "Variable",
        y = "Composite Importance Score") +
   theme_minimal()
+print(num_var_importance)
+
+ggsave("outputs/figures/profilingFeatureSelection/09_numeric_variables_importance.png", plot = num_var_importance,
+       width = 10, height = 6, dpi = 150)
 
 
 cat("\n=== Categorical Variables Importance Ranking ===\n\n")
@@ -718,7 +753,7 @@ cat("Categorical variables ranked by importance:\n")
 print(categorical_importance)
 
 # Visualize
-ggplot(categorical_importance, aes(x = reorder(Variable, Composite_Score), 
+cat_var_imp <- ggplot(categorical_importance, aes(x = reorder(Variable, Composite_Score), 
                                    y = Composite_Score, fill = Significant)) +
   geom_bar(stat = "identity") +
   coord_flip() +
@@ -728,7 +763,9 @@ ggplot(categorical_importance, aes(x = reorder(Variable, Composite_Score),
        x = "Variable",
        y = "Composite Importance Score") +
   theme_minimal()
-
+print(cat_var_imp)
+ggsave("outputs/figures/profilingFeatureSelection/10_categorical_variables_importance.png", plot = cat_var_imp,
+       width = 10, height = 6, dpi = 150)
 
 ## Feature Selection Recommendations
 cat("\n=== Feature Selection Recommendations ===\n\n")
@@ -777,13 +814,13 @@ cat("Dataset with selected features saved to: data_selected_features.rds\n")
 
 # Create directory for outputs if it doesn't exist
 if (!dir.exists("outputs")) dir.create("outputs")
-if (!dir.exists("outputs/figures")) dir.create("outputs/figures")
+if (!dir.exists("outputs/figures/profilingFeatureSelection/profilingFeatureSelection")) dir.create("outputs/figures/profilingFeatureSelection/profilingFeatureSelection")
 
 # Save key figures for report
 cat("\nSaving figures for report...\n")
 
 # 1. Target distribution plot
-png("outputs/figures/target_distribution.png", width = 800, height = 600, res = 120)
+png("outputs/figures/profilingFeatureSelection/target_distribution.png", width = 800, height = 600, res = 120)
 target_df <- data.frame(
   Category = c("Not Looking", "Looking"),
   Count = as.numeric(target_table),
@@ -805,7 +842,7 @@ print(p)
 dev.off()
 
 # 2. Correlation matrix
-png("outputs/figures/correlation_matrix.png", width = 800, height = 800, res = 120)
+png("outputs/figures/profilingFeatureSelection/correlation_matrix.png", width = 800, height = 800, res = 120)
 cor_vars <- c(numeric_vars, "target")
 cor_data <- data_clean %>%
   dplyr::select(all_of(cor_vars)) %>%
@@ -820,7 +857,7 @@ corrplot(cor_matrix, method = "color", type = "upper",
 dev.off()
 
 # 3. Feature importance ranking
-png("outputs/figures/feature_importance.png", width = 1000, height = 600, res = 120)
+png("outputs/figures/profilingFeatureSelection/feature_importance.png", width = 1000, height = 600, res = 120)
 
 # Standardize columns before combining
 numeric_feat <- numeric_importance %>% 
@@ -848,7 +885,7 @@ print(p)
 dev.off()
 
 # 4. Categorical variables by target
-png("outputs/figures/categorical_by_target.png", width = 1200, height = 1000, res = 120)
+png("outputs/figures/profilingFeatureSelection/categorical_by_target.png", width = 1200, height = 1000, res = 120)
 key_vars <- c("relevent_experience", "education_level", "company_type", "enrolled_university")
 plot_list_cat <- list()
 
@@ -929,7 +966,7 @@ if (length(selected_numeric) > 1) {
     VIF = as.numeric(vif_values)
   )
   
-  ggplot(vif_df, aes(x = reorder(Variable, VIF), y = VIF)) +
+  vif <- ggplot(vif_df, aes(x = reorder(Variable, VIF), y = VIF)) +
     geom_bar(stat = "identity", fill = ifelse(vif_df$VIF > 10, "red",
                                                ifelse(vif_df$VIF > 5, "orange", "steelblue"))) +
     coord_flip() +
@@ -940,6 +977,9 @@ if (length(selected_numeric) > 1) {
          x = "Variable",
          y = "VIF") +
     theme_minimal()
+    print(vif)
+    ggsave("outputs/figures/profilingFeatureSelection/11_vif_multicollinearity.png", plot = vif,
+             width = 10, height = 6, dpi = 150)
 }
 
 

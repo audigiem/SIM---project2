@@ -22,6 +22,11 @@ library(stringr)
 library(summarytools)
 
 # Load the dataset
+# Create directory for outputs and figures
+if (!dir.exists("outputs")) dir.create("outputs")
+if (!dir.exists("outputs/figures")) dir.create("outputs/figures")
+if (!dir.exists("outputs/figures/dataPreparation")) dir.create("outputs/figures/dataPreparation")
+
 cat("Loading dataset...\n")
 data <- read.csv("aug_train.csv", stringsAsFactors = FALSE)
 
@@ -291,14 +296,22 @@ print(missing_summary)
 missing_plot_data <- missing_summary %>%
   filter(Missing_Count > 0)
 
-ggplot(missing_plot_data, aes(x = reorder(Variable, Missing_Percentage), 
-                               y = Missing_Percentage)) +
+# Plot missing data percentages and save to outputs/figures/
+p_missing <- ggplot(missing_plot_data, aes(x = reorder(Variable, Missing_Percentage), 
+                                           y = Missing_Percentage)) +
   geom_bar(stat = "identity", fill = "steelblue") +
   coord_flip() +
   labs(title = "Missing Data Percentage by Variable",
        x = "Variable",
        y = "Missing Percentage (%)") +
   theme_minimal()
+
+print(p_missing)
+
+# Save plot (PNG, high resolution)
+ggsave(filename = "outputs/figures/dataPreparation/missing_data_percentage_by_variable.png",
+       plot = p_missing,
+       width = 10, height = 6, dpi = 300)
 
 # Missing data patterns
 cat("\nTotal rows with any missing values:", sum(!complete.cases(data)), "\n")
@@ -328,7 +341,7 @@ missing_per_ind_df <- data.frame(
 print(missing_per_ind_df)
 
 # Visualize
-ggplot(missing_per_ind_df, aes(x = N_Missing, y = N_Individuals)) +
+distrib_miss_data_per_indiv <- ggplot(missing_per_ind_df, aes(x = N_Missing, y = N_Individuals)) +
   geom_bar(stat = "identity", fill = "steelblue") +
   geom_text(aes(label = paste0(N_Individuals, " (", Percentage, "%)")), 
             vjust = -0.5, size = 3) +
@@ -336,6 +349,12 @@ ggplot(missing_per_ind_df, aes(x = N_Missing, y = N_Individuals)) +
        x = "Number of Missing Values",
        y = "Number of Individuals") +
   theme_minimal()
+print(distrib_miss_data_per_indiv)
+
+# Save plot
+ggsave(filename = "outputs/figures/dataPreparation/distribution_missing_values_per_individual.png",
+       plot = distrib_miss_data_per_indiv,
+       width = 10, height = 6, dpi = 300)
 
 
 
@@ -403,6 +422,11 @@ for (var in numeric_vars) {
   
   # Add grid for better readability
   grid()
+
+  # Save each boxplot
+    png_filename <- paste0("outputs/figures/dataPreparation/boxplot_", var, ".png")
+    dev.copy(png, filename = png_filename, width = 800, height = 600, res = 150)
+    dev.off()
 }
 
 par(mfrow = c(1, 1))
@@ -441,6 +465,9 @@ if (nrow(numeric_data_complete) > ncol(numeric_data_complete)) {
     
     # Create custom plot with MD and RD
     cat("\n=== Creating MD vs RD Plot ===\n")
+    png_filename <- "outputs/figures/dataPreparation/md_vs_rd_multivariate_outliers.png"
+    # Open a PNG device sized as 8x6 inches at 300 dpi (width/height in pixels)
+    png(filename = png_filename, width = 8 * 300, height = 6 * 300, res = 300)
     plot(mv_outliers_chem$md, mv_outliers_chem$rd,
          xlab = "Mahalanobis Distance (MD)",
          ylab = "Robust Distance (RD)",
@@ -458,7 +485,9 @@ if (nrow(numeric_data_complete) > ncol(numeric_data_complete)) {
            pch = c(19, 19, NA),
            lty = c(NA, NA, 2),
            cex = 0.8)
-    grid()
+    # grid()
+    dev.off()
+    cat("Saved MD vs RD plot to:", png_filename, "\n")
     
     # Store multivariate outlier indices
     mv_outlier_indices <- which(mv_outliers_chem$rd > mv_outliers_chem$cutoff)
@@ -570,7 +599,7 @@ quality_cor_df <- data.frame(
 print(quality_cor_df)
 
 # Visualize
-ggplot(quality_cor_df, aes(x = reorder(Variable, abs(Correlation)), y = Correlation)) +
+corr_data_qual_score <- ggplot(quality_cor_df, aes(x = reorder(Variable, abs(Correlation)), y = Correlation)) +
   geom_bar(stat = "identity", fill = ifelse(quality_cor_df$Correlation > 0, "coral", "steelblue")) +
   coord_flip() +
   geom_hline(yintercept = 0, linetype = "dashed") +
@@ -579,6 +608,14 @@ ggplot(quality_cor_df, aes(x = reorder(Variable, abs(Correlation)), y = Correlat
        x = "Variable",
        y = "Correlation with Quality Score") +
   theme_minimal()
+
+print(corr_data_qual_score)
+
+# Save plot
+ggsave(filename = "outputs/figures/dataPreparation/correlation_quality_score_numeric_variables.png",
+       plot = corr_data_qual_score,
+       width = 10, height = 6, dpi = 300)
+
 
 # Group-wise analysis
 cat("\n\n=== Data Quality by Demographic Groups ===\n\n")
@@ -656,7 +693,7 @@ combined_quality <- bind_rows(
 ) %>%
   filter(n > 100) # Only show groups with sufficient sample size
 
-ggplot(combined_quality, aes(x = reorder(paste(Group_Type, Group), mean_quality_score), 
+mean_data_qual_score <- ggplot(combined_quality, aes(x = reorder(paste(Group_Type, Group), mean_quality_score), 
                              y = mean_quality_score, fill = Group_Type)) +
   geom_bar(stat = "identity") +
   coord_flip() +
@@ -666,6 +703,12 @@ ggplot(combined_quality, aes(x = reorder(paste(Group_Type, Group), mean_quality_
        y = "Mean Quality Score",
        fill = "Group Type") +
   theme_minimal()
+print(mean_data_qual_score)
+
+# Save plot
+ggsave(filename = "outputs/figures/dataPreparation/mean_data_quality_score_demographic_groups.png",
+       plot = mean_data_qual_score,
+       width = 10, height = 6, dpi = 300)
 
 # Statistical test: Does quality score differ by target?
 cat("\n\n=== Quality Score vs Target Variable ===\n")
@@ -916,7 +959,7 @@ cat("Columns:", ncol(data_final), "\n")
 cat("\n=== Saving Final Cleaned Dataset ===\n")
 # Create directory for outputs
 if (!dir.exists("outputs")) dir.create("outputs")
-if (!dir.exists("outputs/figures")) dir.create("outputs/figures")
+if (!dir.exists("outputs/figures/dataPreparation")) dir.create("outputs/figures/dataPreparation")
 
 # Save the cleaned and imputed dataset
 write.csv(data_final, "aug_train_cleaned.csv", row.names = FALSE)

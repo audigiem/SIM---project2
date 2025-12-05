@@ -26,6 +26,12 @@ library(lmtest)  # For likelihood ratio tests
 
 
 ## Load data and selected features
+# Create directory for outputs and figures
+if (!dir.exists("outputs")) dir.create("outputs")
+if (!dir.exists("outputs/figures")) dir.create("outputs/figures")
+if (!dir.exists("outputs/figures/modelingAndEvaluating")) dir.create("outputs/figures/modelingAndEvaluating")
+
+
 # Load cleaned data
 data_clean <- readRDS("aug_train_cleaned.rds")
 
@@ -244,9 +250,11 @@ if (any(vif_model1 > 5)) {
 }
 
 # Residual plots
+png("outputs/figures/modelingAndEvaluating/model1_diagnostics.png", width = 1200, height = 1000, res = 120)
 par(mfrow = c(2, 2))
 plot(model1)
 par(mfrow = c(1, 1))
+dev.off()
 
 # Hosmer-Lemeshow goodness-of-fit test
 hl_test1 <- hoslem.test(train_data$target, fitted(model1), g = 10)
@@ -349,12 +357,14 @@ aic_df <- data.frame(
 )
 print(aic_df)
 
-# Plot AIC evolution
+# Save AIC evolution plot to outputs/figures
+png("outputs/figures/modelingAndEvaluating/model1_aic_evolution.png", width = 900, height = 600, res = 120)
 plot(0:(length(aic_history)-1), aic_history, 
-     type = "b", pch = 19, col = "blue",
-     xlab = "Iteration", ylab = "AIC",
-     main = "AIC Evolution During Iterative Filtering")
+    type = "b", pch = 19, col = "blue",
+    xlab = "Iteration", ylab = "AIC",
+    main = "AIC Evolution During Iterative Filtering")
 grid()
+dev.off()
 
 # Final model summary
 cat("\n=== Final Model 1 Summary ===\n")
@@ -387,11 +397,13 @@ cat("\n=== ROC Analysis ===\n")
 cat("AUC:", auc(roc1), "\n")
 
 # Plot ROC curve
+png("outputs/figures/modelingAndEvaluating/model1_roc_curve.png", width = 800, height = 600, res = 120)
 plot(roc1, main = "ROC Curve - Model 1 (Numeric Only)",
      col = "blue", lwd = 2)
 abline(a = 0, b = 1, lty = 2, col = "gray")
 legend("bottomright", legend = paste("AUC =", round(auc(roc1), 4)),
        col = "blue", lwd = 2)
+dev.off()
 
 # Store Model 1 results
 model1_results <- list(
@@ -439,9 +451,11 @@ if (!is.null(aliased_coef$Complete)) {
 }
 
 # Residual plots
+png("outputs/figures/modelingAndEvaluating/model2_diagnostics.png", width = 1200, height = 1000, res = 120)
 par(mfrow = c(2, 2))
 plot(model2)
 par(mfrow = c(1, 1))
+dev.off()
 
 # # Hosmer-Lemeshow test (robust to small sample size)
 # n_unique_pred <- length(unique(round(fitted(model2), 4)))
@@ -569,6 +583,7 @@ cat("\n=== ROC Analysis ===\n")
 cat("AUC:", auc(roc2), "\n")
 
 # Plot ROC curves comparison
+png("outputs/figures/modelingAndEvaluating/model_comparison_roc.png", width = 800, height = 600, res = 120)
 plot(roc1, col = "blue", lwd = 2, main = "ROC Curves Comparison")
 plot(roc2, col = "red", lwd = 2, add = TRUE)
 abline(a = 0, b = 1, lty = 2, col = "gray")
@@ -576,6 +591,7 @@ legend("bottomright",
        legend = c(paste("Model 1 (Numeric) - AUC =", round(auc(roc1), 4)),
                   paste("Model 2 (+ Categorical) - AUC =", round(auc(roc2), 4))),
        col = c("blue", "red"), lwd = 2)
+dev.off()
 
 # Store Model 2 results
 model2_results <- list(
@@ -761,6 +777,7 @@ cat("\n=== ROC Analysis ===\n")
 cat("AUC:", auc(roc3), "\n")
 
 # Plot all ROC curves
+png("outputs/figures/modelingAndEvaluating/model_all_roc_comparison.png", width = 800, height = 600, res = 120)
 plot(roc1, col = "blue", lwd = 2, main = "ROC Curves - All Models")
 plot(roc2, col = "red", lwd = 2, add = TRUE)
 plot(roc3, col = "darkgreen", lwd = 2, add = TRUE)
@@ -770,6 +787,7 @@ legend("bottomright",
                   paste("Model 2 (+ Categorical) - AUC =", round(auc(roc2), 4)),
                   paste("Model 3 (+ Interactions) - AUC =", round(auc(roc3), 4))),
        col = c("blue", "red", "darkgreen"), lwd = 2, cex = 0.8)
+dev.off()
 
 # Store Model 3 results
 model3_results <- list(
@@ -902,6 +920,7 @@ calib2 <- create_calibration_data(test_data$target, pred_prob2)
 calib3 <- create_calibration_data(test_data$target, pred_prob3)
 
 # Plot calibration curves
+png("outputs/figures/modelingAndEvaluating/calibration_plots.png", width = 1400, height = 500, res = 120)
 par(mfrow = c(1, 3), mar = c(4, 4, 3, 1))
 
 # Model 1
@@ -935,8 +954,10 @@ abline(0, 1, lty = 2, col = "red", lwd = 2)
 grid()
 
 par(mfrow = c(1, 1))
+dev.off()
 
 cat("Perfect calibration: points lie on the diagonal line\n")
+cat("Calibration plots saved to outputs/figures/modelingAndEvaluating/33_calibration_plots.png\n")
 cat("Above line: model underestimates probabilities\n")
 cat("Below line: model overestimates probabilities\n\n")
 
@@ -983,6 +1004,7 @@ pr2 <- calc_pr(test_data$target, pred_prob2)
 pr3 <- calc_pr(test_data$target, pred_prob3)
 
 # Plot PR curves
+png("outputs/figures/modelingAndEvaluating/precision_recall_curves.png", width = 800, height = 600, res = 120)
 plot(pr1$recall, pr1$precision, type = "l", lwd = 2, col = "blue",
      xlim = c(0, 1), ylim = c(0, 1),
      xlab = "Recall (Sensitivity)",
@@ -995,6 +1017,7 @@ legend("bottomleft",
        legend = c("Model 1", "Model 2", "Model 3"),
        col = c("blue", "red", "darkgreen"),
        lwd = 2)
+dev.off()
 
 cat("Higher curves = better performance\n")
 cat("Baseline (random classifier):", round(mean(test_data$target), 3), "\n\n")
@@ -1104,7 +1127,7 @@ cat("Highest F1 Score:", comparison_df$Model[which.max(comparison_df$F1_Score)],
 cat("Highest Balanced Accuracy:", comparison_df$Model[which.max(comparison_df$Balanced_Accuracy)], "\n\n")
 
 # Visualize comparison (enhanced version)
-png("outputs/figures/comprehensive_model_comparison.png", width = 1400, height = 1000, res = 120)
+png("outputs/figures/modelingAndEvaluating/comprehensive_model_comparison.png", width = 1400, height = 1000, res = 120)
 par(mfrow = c(3, 3), mar = c(5, 4, 3, 1))
 
 # 1. AIC comparison
@@ -1179,7 +1202,7 @@ text(x = 1:3 * 1.2 - 0.5, y = comparison_df$BIC,
 par(mfrow = c(1, 1))
 dev.off()
 
-cat("Comprehensive comparison figure saved to: outputs/figures/comprehensive_model_comparison.png\n\n")
+cat("Comprehensive comparison figure saved to: outputs/figures/modelingAndEvaluating/comprehensive_model_comparison.png\n\n")
 
 # Select best model based on comprehensive criteria
 cat("=== OVERALL BEST MODEL SELECTION ===\n")
@@ -1219,23 +1242,26 @@ if (best_model_idx == 1) {
 
 print(comparison_df)
 
-# Visualize comparison
+# Save basic comparison figure to outputs/figures/modelingAndEvaluating
+if (!dir.exists("outputs/figures/modelingAndEvaluating")) dir.create("outputs/figures/modelingAndEvaluating", recursive = TRUE)
+png("outputs/figures/modelingAndEvaluating/model_comparison_basic.png", width = 1000, height = 800, res = 120)
+
 par(mfrow = c(2, 2))
 
 # AIC comparison
 barplot(comparison_df$AIC, names.arg = 1:3, 
-        main = "AIC Comparison (Lower is Better)",
-        xlab = "Model", ylab = "AIC", col = "steelblue")
+    main = "AIC Comparison (Lower is Better)",
+    xlab = "Model", ylab = "AIC", col = "steelblue")
 
 # AUC comparison
 barplot(comparison_df$AUC, names.arg = 1:3, 
-        main = "AUC Comparison (Higher is Better)",
-        xlab = "Model", ylab = "AUC", col = "coral", ylim = c(0, 1))
+    main = "AUC Comparison (Higher is Better)",
+    xlab = "Model", ylab = "AUC", col = "coral", ylim = c(0, 1))
 
 # F1 Score comparison
 barplot(comparison_df$F1_Score, names.arg = 1:3, 
-        main = "F1 Score Comparison",
-        xlab = "Model", ylab = "F1 Score", col = "darkgreen", ylim = c(0, 1))
+    main = "F1 Score Comparison",
+    xlab = "Model", ylab = "F1 Score", col = "darkgreen", ylim = c(0, 1))
 
 # Sensitivity vs Specificity
 plot(comparison_df$Specificity, comparison_df$Sensitivity,
@@ -1250,6 +1276,7 @@ legend("bottomright", legend = paste("Model", 1:3),
        col = c("blue", "red", "darkgreen"), pch = 19)
 
 par(mfrow = c(1, 1))
+dev.off()
 
 # Select best model based on AUC and AIC
 best_model_idx <- which.max(comparison_df$AUC)
@@ -1267,15 +1294,13 @@ if (best_model_idx == 1) {
   final_model <- model3_results
 }
 
-# Create directory for outputs
-if (!dir.exists("outputs")) dir.create("outputs")
-if (!dir.exists("outputs/figures")) dir.create("outputs/figures")
+
 
 # Save all figures for report
 cat("\n=== Saving figures for report ===\n")
 
 # 1. ROC curves comparison
-png("outputs/figures/roc_curves.png", width = 800, height = 600, res = 120)
+png("outputs/figures/modelingAndEvaluating/roc_curves.png", width = 800, height = 600, res = 120)
 plot(roc1, col = "blue", lwd = 2, main = "ROC Curves - All Models")
 plot(roc2, col = "red", lwd = 2, add = TRUE)
 plot(roc3, col = "darkgreen", lwd = 2, add = TRUE)
@@ -1288,7 +1313,7 @@ legend("bottomright",
 dev.off()
 
 # 2. Model comparison barplot
-png("outputs/figures/model_comparison.png", width = 1000, height = 600, res = 120)
+png("outputs/figures/modelingAndEvaluating/model_comparison.png", width = 1000, height = 600, res = 120)
 par(mfrow = c(2, 2))
 
 # AIC comparison
@@ -1375,7 +1400,7 @@ print(top_vars[, c("Variable", "Odds_Ratio", "OR_Lower_95", "OR_Upper_95", "p_va
 # Visualize odds ratios
 top_vars_plot <- head(coef_df[order(coef_df$p_value), ], 10)
 
-ggplot(top_vars_plot, aes(x = reorder(Variable, Odds_Ratio), y = Odds_Ratio)) +
+order_ratios <- ggplot(top_vars_plot, aes(x = reorder(Variable, Odds_Ratio), y = Odds_Ratio)) +
   geom_point(size = 3, color = "darkblue") +
   geom_errorbar(aes(ymin = OR_Lower_95, ymax = OR_Upper_95), width = 0.2) +
   geom_hline(yintercept = 1, linetype = "dashed", color = "red") +
@@ -1385,6 +1410,9 @@ ggplot(top_vars_plot, aes(x = reorder(Variable, Odds_Ratio), y = Odds_Ratio)) +
        x = "Variable",
        y = "Odds Ratio") +
   theme_minimal()
+print(order_ratios)
+ggsave("outputs/figures/modelingAndEvaluating/odds_ratios_top_variables.png", plot = order_ratios, width = 10, height = 6)
+cat("Odds ratios plot saved to: outputs/figures/modelingAndEvaluating/odds_ratios_top_variables.png\n\n")
 
 # Interpretation guide
 cat("\n=== Interpretation Guide ===\n")
@@ -1460,7 +1488,7 @@ create_pred_data_numeric <- function(var_name, model_obj, data_base) {
 }
 
 # Plot for key numeric variables
-png("outputs/figures/predicted_probabilities_numeric.png", width = 1200, height = 800, res = 120)
+png("outputs/figures/modelingAndEvaluating/predicted_probabilities_numeric.png", width = 1200, height = 800, res = 120)
 par(mfrow = c(2, 3), mar = c(4, 4, 3, 2))
 
 key_numeric_vars <- c("city_development_index", "training_hours", "experience_years", 
@@ -1487,7 +1515,7 @@ for (var in key_numeric_vars) {
 par(mfrow = c(1, 1))
 dev.off()
 
-cat("Predicted probability plots saved to: outputs/figures/predicted_probabilities_numeric.png\n\n")
+cat("Predicted probability plots saved to: outputs/figures/modelingAndEvaluating/predicted_probabilities_numeric.png\n\n")
 
 # Plot for key categorical variables
 cat("Predicted probabilities by categorical variables:\n\n")
@@ -1524,7 +1552,7 @@ pred_by_category <- function(var_name, model_obj, data_base) {
   ))
 }
 
-png("outputs/figures/predicted_probabilities_categorical.png", width = 1200, height = 1000, res = 120)
+png("outputs/figures/modelingAndEvaluating/predicted_probabilities_categorical.png", width = 1200, height = 1000, res = 120)
 par(mfrow = c(3, 2), mar = c(8, 4, 3, 2))
 
 key_cat_vars <- c("relevent_experience", "enrolled_university", "education_level", 
@@ -1549,7 +1577,7 @@ for (var in key_cat_vars) {
 par(mfrow = c(1, 1))
 dev.off()
 
-cat("Categorical predicted probability plots saved to: outputs/figures/predicted_probabilities_categorical.png\n\n")
+cat("Categorical predicted probability plots saved to: outputs/figures/modelingAndEvaluating/predicted_probabilities_categorical.png\n\n")
 
 
 cat("\n=== INTERACTION EFFECTS VISUALIZATION ===\n\n")
