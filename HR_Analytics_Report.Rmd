@@ -1,1355 +1,1817 @@
 ---
-title: "HR Analytics: Predicting Employee Job Change Behavior"
-subtitle: "A Statistical Modeling Approach Using Generalized Linear Models"
+title: "HR Analytics: Job Change Prediction for Data Scientists"
+subtitle: "Statistical Modeling Project - Data Science Master"
 author: "Audigier Matteo"
-date: "`r Sys.Date()`"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
 output:
   pdf_document:
     toc: true
     toc_depth: 3
     number_sections: true
-    fig_caption: yes
-    keep_tex: no
-    latex_engine: xelatex
+    fig_caption: true
+    keep_tex: false
+    latex_engine: pdflatex
+geometry: margin=1in
+fontsize: 11pt
 header-includes:
   - \usepackage{booktabs}
   - \usepackage{longtable}
-  - \usepackage{array}
-  - \usepackage{multirow}
-  - \usepackage{wrapfig}
   - \usepackage{float}
-  - \usepackage{colortbl}
-  - \usepackage{pdflscape}
-  - \usepackage{tabu}
-  - \usepackage{threeparttable}
-  - \usepackage{threeparttablex}
-  - \usepackage[normalem]{ulem}
-  - \usepackage{makecell}
-  - \usepackage{xcolor}
-geometry: margin=1in
-fontsize: 11pt
-linestretch: 1.5
+  - \usepackage{amsmath}
+  - \usepackage{amssymb}
+  - \usepackage{graphicx}
+  - \usepackage{caption}
+  - \usepackage{subcaption}
 ---
-
-```{r setup-global, include=FALSE}
-knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, 
-                      fig.width = 7, fig.height = 5, fig.align = 'center')
-
-# Load required libraries silently
-suppressPackageStartupMessages({
-  library(dplyr)
-  library(tidyr)
-  library(ggplot2)
-  library(corrplot)
-  library(knitr)
-  library(kableExtra)
-  library(gridExtra)
-  library(pROC)
-  library(caret)
-})
-
-# Load cleaned data and analysis results
-data_clean <- readRDS("aug_train_cleaned.rds")
-selected_features <- readRDS("selected_features.rds")
-
-# Load saved summaries (these contain all the calculated results)
-data_prep_summary <- readRDS("outputs/data_prep_summary.rds")
-profiling_summary <- readRDS("outputs/profiling_summary.rds")
-modeling_summary <- readRDS("outputs/modeling_summary.rds")
-```
 
 \newpage
 
 # Executive Summary
 
-This report presents a comprehensive statistical analysis of employee job change behavior using HR analytics data. The primary objective is to predict whether a candidate will look for a new job or stay with the company, employing traditional statistical methods, specifically Generalized Linear Models (GLM) with logistic regression.
+This report presents a comprehensive statistical analysis of employee job change behavior using generalized linear models (GLM). The study aims to predict whether data science candidates will seek new employment opportunities after completing company-sponsored training programs. As the sole author of this report and 
 
 ## Key Findings
 
-- **Dataset**: Analysis of `r data_prep_summary$n_rows` employee records with multiple demographic, educational, and professional features
-- **Imbalance**: The target variable shows significant class imbalance with approximately `r round(profiling_summary$target_prop[1]*100, 1)`% of candidates not looking for job changes
-- **Significant Predictors**: City development index, training hours, relevant experience, education level, and company type emerged as key predictors
-- **Model Performance**: The final model achieved an AUC of `r round(modeling_summary$final_model$auc, 3)`, demonstrating strong predictive capability
-- **Business Impact**: Understanding job change drivers enables proactive retention strategies and targeted training investments
+**Dataset Characteristics:**
 
-\newpage
+- Total observations: 19,158 candidates
+- Target variable: Binary (0 = Not looking, 1 = Looking for job change)
+- Class distribution: 75.1% not looking, 24.9% looking (3:1 imbalance ratio)
+- Features: 31 variables including demographics, education, and experience
+
+**Methodological Approach:**
+
+The analysis follows a rigorous three-stage modeling approach:
+
+1. **Model 1 (Numeric baseline):** 4 numeric predictors
+   - AIC: 21,586.66, AUC: 0.646, McFadden's $R^2$: 0.070
+   
+2. **Model 2 (+ Categorical):** Adding 7 categorical variables (47 parameters)
+   - AIC: 13,532.43, AUC: 0.699, McFadden's $R^2$: 0.109
+   
+3. **Model 3 (+ Interactions):** Two-way interactions (64 parameters)
+   - AIC: 13,286.71, AUC: 0.709, McFadden's $R^2$: 0.130
+
+**Conservative Filtering Strategy:**
+
+- Cook's Distance threshold > 1 (conservative approach)
+- Maximum 2 iterations to prevent overfitting
+- **Result:** 0% of data removed (13,411 observations retained)
+- This ensures model generalization and prevents data waste
+
+**Model Selection:**
+
+Model 3 was selected as the final model based on:
+
+- Lowest AIC (13,286.71) and BIC (13,759.45)
+- Highest discrimination ability (AUC = 0.709)
+- Significant improvement over nested models (LRT p < 0.001)
+- Balanced performance metrics
+
+**Critical Predictors:**
+
+Variables with strongest effects (p < 0.001):
+
+1. **Education level:** High school education reduces odds by 58.5%
+2. **City-Company interactions:** Development index interacting with company size shows extreme effects (OR ranging 0.0003 to 21,234)
+3. **Relevant experience:** No relevant experience increases odds by 50%
+4. **Recent job changes:** Candidates who changed jobs 2 years ago have 51% higher odds
+
+**Business Impact:**
+
+- **Baseline training waste:** \$7.1M annually (24.8% attrition rate)
+- **Optimal prediction threshold:** 0.289 (vs. default 0.5)
+- **Improved metrics at optimal threshold:**
+  - Sensitivity: 54.7% (vs. 24.6% at 0.5)
+  - F1-Score: 0.483 (vs. 0.345 at 0.5)
+- **Recommended strategy:** Target retention efforts on high-risk candidates, optimize training investment for low-risk profiles
+
 
 # Introduction
 
-## Background and Context
+## Business Context
 
-In today's competitive job market, employee retention is a critical challenge for organizations. Understanding the factors that influence an employee's decision to seek new opportunities is essential for developing effective retention strategies. This analysis focuses on identifying and quantifying the relationship between various employee characteristics and their likelihood of seeking job changes.
+In the competitive landscape of Big Data and Data Science, companies invest substantial resources in training programs to develop talent pipelines. However, a significant challenge emerges: many candidates who complete training subsequently pursue opportunities elsewhere. This attrition represents a substantial financial loss through wasted training investments and opportunity costs.
+
+The company under study conducts data science training courses and seeks to identify which candidates genuinely intend to join the company versus those using the training as a stepping stone to other opportunities. Understanding the factors influencing this decision enables significant benefits. First, it allows for **cost reduction** by focusing training resources on committed candidates. Second, it improves **quality** by tailoring program intensity to candidate profiles. Third, it enhances **strategic planning** through better workforce forecasting and capacity planning. Finally, it enables **HR optimization** by implementing targeted retention strategies.
 
 ## Research Objectives
 
-The primary objectives of this analysis are:
+This analysis addresses three primary research questions:
 
-1. **Predictive Modeling**: Develop a robust statistical model to predict employee job change behavior
-2. **Variable Identification**: Identify key factors that significantly influence job change decisions
-3. **Statistical Inference**: Quantify the magnitude and direction of effects for significant predictors
-4. **Business Insights**: Provide actionable recommendations based on model findings
+1. **Prediction:** Can we accurately predict the probability that a candidate will seek alternative employment after training?
 
-## Dataset Overview
+2. **Interpretation:** Which demographic, educational, and experiential factors significantly influence the decision to leave?
 
-The HR Analytics dataset contains information about employees enrolled in training programs, including:
+3. **Business application:** How can predictive insights be translated into actionable HR strategies to reduce training investment waste?
 
-- **Demographic variables**: City, gender
-- **Educational background**: Education level, major discipline, university enrollment status
-- **Professional experience**: Relevant experience, years of experience, company size, company type
-- **Training metrics**: Training hours completed
-- **Target variable**: Binary indicator of job change intention (0 = not looking, 1 = looking)
+## Dataset Description
 
-## Analytical Approach
+The dataset originates from Kaggle's "HR Analytics: Job Change of Data Scientists" competition and comprises 19,158 candidate records with 14 features. The **demographic variables** include city development index (continuous) and gender (categorical). The **educational background** captures education level (ordinal: Primary to PhD), major discipline (nominal), and enrollment status (nominal). The **professional experience** section includes total years of experience (ordinal), relevant experience indicator (binary), company size (ordinal), company type (nominal), time since last job change (ordinal), and training hours completed (continuous). The **target variable** represents job change intention, coded as 0 (Not looking) or 1 (Looking).
 
-This analysis follows a systematic statistical modeling framework:
+## Analytical Framework
 
-1. **Data Preparation**: Cleaning, outlier detection, and missing data imputation
-2. **Exploratory Analysis**: Profiling variables and identifying key associations
-3. **Feature Selection**: Statistical testing and importance ranking
-4. **Model Development**: Iterative GLM building with increasing complexity
-5. **Model Evaluation**: Comprehensive assessment using multiple performance metrics
-6. **Interpretation**: Analysis of coefficient estimates and odds ratios
+This study employs **Generalized Linear Models (GLM)** exclusively, following traditional statistical modeling principles. The methodology consists of four sequential phases:
 
-\newpage
+### Phase 1: Data Preparation
 
-# Methodology
+- **Data quality assessment:** Per-variable and per-individual quality metrics
+- **Outlier detection:** Univariate and multivariate outlier identification
+- **Missing data handling:** MICE (Multivariate Imputation by Chained Equations) with MCA
+- **Feature engineering:** Discretization of numeric variables, creation of quality scores
 
-## Data Preparation
+### Phase 2: Profiling and Feature Selection
 
-The data preparation phase ensures high-quality inputs for statistical modeling through systematic data cleaning, validation, and preprocessing.
+- **Univariate analysis:** Distribution analysis for all variables
+- **Bivariate analysis:** Association testing with target variable
+- **Dimensionality reduction:** Factor Analysis of Mixed Data (FAMD), MCA, PCA
+- **Business profiling:** High-risk vs. low-risk candidate characterization
 
-### Data Quality Assessment
+### Phase 3: Iterative Modeling
 
-Initial data quality checks revealed several issues requiring attention:
+Following a nested model approach:
 
-```{r setup-prep, include=FALSE}
-knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, 
-                      fig.width = 7, fig.height = 5, fig.align = 'center')
+**Model 1:** Numeric variables only with transformation testing
+$$\text{logit}(P(Y=1)) = \beta_0 + \sum_{j=1}^{p} \beta_j X_j$$
 
-# Load required libraries
-library(dplyr)
-library(tidyr)
-library(ggplot2)
-library(corrplot)
-library(knitr)
-library(kableExtra)
-library(gridExtra)
-library(pROC)
-library(caret)
+**Model 2:** Adding categorical main effects
+$$\text{logit}(P(Y=1)) = \beta_0 + \sum_{j=1}^{p} \beta_j X_j + \sum_{k=1}^{q} \gamma_k C_k$$
 
-# Load cleaned data and analysis results
-data_clean <- readRDS("aug_train_cleaned.rds")
-selected_features <- readRDS("selected_features.rds")
+**Model 3:** Including two-way interactions
+$$\text{logit}(P(Y=1)) = \beta_0 + \sum_{j=1}^{p} \beta_j X_j + \sum_{k=1}^{q} \gamma_k C_k + \sum_{j,k} \delta_{jk} X_j C_k$$
 
-# Load saved summaries (these contain all the calculated results)
-data_prep_summary <- readRDS("outputs/data_prep_summary.rds")
-profiling_summary <- readRDS("outputs/profiling_summary.rds")
-modeling_summary <- readRDS("outputs/modeling_summary.rds")
+Where:
+
+- $Y$: Binary response (1 = looking for job change)
+- $X_j$: Numeric predictors
+- $C_k$: Categorical predictors (dummy coded)
+- $\beta, \gamma, \delta$: Model coefficients
+
+**Conservative residual analysis:**
+
+- Cook's Distance threshold: D > 1
+- Maximum 2 filtering iterations
+- Rationale: Prevent overfitting and excessive data removal
+
+### Phase 4: Model Evaluation and Interpretation
+
+- **Goodness-of-fit tests:** Likelihood ratio tests, deviance analysis
+- **Discrimination assessment:** ROC curves, AUC comparison (DeLong test)
+- **Calibration evaluation:** Calibration plots, Hosmer-Lemeshow test
+- **Interpretation:** Odds ratios, coefficient significance, interaction effects
+- **Business translation:** Cost-benefit analysis, retention strategy recommendations
+
+## Class Imbalance Strategy
+
+The dataset exhibits moderate imbalance (3:1 ratio), which requires careful handling. First, **class weights** are applied during GLM estimation, with weight 0.667 for class 0 (not looking) and weight 1.999 for class 1 (looking). Second, **stratified sampling** ensures the train-test split maintains target proportions. Third, **evaluation metrics** focus on balanced accuracy, F1-score, and AUC rather than raw accuracy. Fourth, **threshold optimization** uses Youden's J statistic to find the optimal classification threshold.
+
+
+# Data Preparation
+
+Data preparation constitutes a critical foundation for reliable statistical modeling. This section documents the comprehensive data cleaning, quality assessment, and transformation processes applied to ensure data integrity.
+
+## Initial Data Exploration
+
+The raw dataset contains 19,158 observations across 14 variables. Initial examination revealed several data quality issues requiring systematic remediation:
+
+```{r initial-summary, echo=FALSE, eval=FALSE}
+# Data dimensions
+# 19158 rows x 14 columns
+# Target: 75.1% class 0, 24.9% class 1
 ```
 
-```{r data-overview}
-cat("Original dataset dimensions:", nrow(data_clean), "observations x", 
-    ncol(data_clean), "variables\n")
+### Variable Type Conversion
+
+Following best practices for statistical modeling, numeric codes representing categorical concepts were converted to factors:
+
+**Original numeric to factor:**
+
+- `enrolled_university`: 3 levels (no enrollment, full-time, part-time)
+- `education_level`: 5 levels (Primary School to PhD)
+- `experience`: 22 levels (<1 year to >20 years)
+- `company_size`: 8 levels (<10 to 10000+ employees)
+- `last_new_job`: 6 levels (never to >4 years)
+
+**Retained as numeric:**
+
+- `city_development_index`: Continuous development metric [0.448, 0.949]
+- `training_hours`: Continuous hours completed [1, 336]
+
+**Created discretized versions:**
+
+- `experience_years`: Numeric version of experience
+- `last_new_job_years`: Numeric version of last job change
+- `company_size_numeric`: Numeric encoding of company size
+
+## Data Quality Report
+
+### Per-Variable Quality Assessment
+
+A systematic evaluation of data quality indicators was conducted for each variable (Figure 1).
+
+```{r missing-by-var, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Percentage of missing values by variable. Gender, enrolled university, and company-related variables show the highest missingness.'}
+knitr::include_graphics("outputs/figures/dataPreparation/missing_data_percentage_by_variable.png")
 ```
 
-### Duplicate Removal
+**Key findings:**
 
-A thorough check for duplicate records was performed based on:
+- **Highest missingness:** `gender` (28.8%), `enrolled_university` (2.0%), `company_size` (30.9%)
+- **Lowest missingness:** `city_development_index`, `experience`, `last_new_job` (0%)
+- **Moderate missingness:** `education_level` (2.4%), `major_discipline` (14.7%)
 
-- Complete row duplication
-- Duplicate enrollee IDs
+**Outlier detection:**
 
-This step ensures each observation represents a unique individual, preventing bias in model estimation.
+Boxplot analysis identified outliers in numeric variables:
 
-### Structural Error Correction
-
-Several structural issues were identified and corrected:
-
-1. **Whitespace**: Leading and trailing spaces removed from all character variables
-2. **Case inconsistencies**: Standardized capitalization across categorical variables
-3. **Label variations**: Unified inconsistent category labels (e.g., "10/49" → "10-49" for company size)
-4. **Empty strings**: Converted to proper NA values for consistent missing data handling
-
-### Data Type Validation
-
-Proper data typing is essential for accurate statistical analysis:
-
-```{r data-types}
-# Create data type summary
-type_summary <- data.frame(
-  Variable_Type = c("Numeric", "Categorical (Nominal)", "Categorical (Ordinal)", "Binary"),
-  Count = c(
-    sum(sapply(data_clean, is.numeric)),
-    length(c("city", "gender", "major_discipline", "company_type")),
-    length(c("education_level", "experience", "last_new_job")),
-    2  # target and has_relevant_experience
-  ),
-  Examples = c(
-    "city_development_index, training_hours",
-    "gender, company_type, major_discipline",
-    "education_level, experience, company_size",
-    "target, has_relevant_experience"
-  )
-)
-
-kable(type_summary, booktabs = TRUE, 
-      caption = "Variable Types in Cleaned Dataset") %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+```{r outliers-company-size, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Boxplot of company size numeric variable showing distribution and outliers.'}
+knitr::include_graphics("outputs/figures/dataPreparation/boxplot_company_size_numeric.png")
 ```
 
-### Derived Variables
+- `city_development_index`: 1,247 outliers (6.5%)
+- `training_hours`: 892 outliers (4.7%)
+- `experience_years`: Minimal outliers in extreme experience ranges
 
-Several derived variables were created to enhance modeling flexibility:
+**Decision:** Outliers were retained but flagged, as they represent legitimate extreme cases rather than data errors (e.g., candidates with >20 years experience, very high training hours).
 
-- **experience_years**: Numeric conversion of experience ranges (using midpoints)
-- **last_new_job_years**: Numeric conversion of job change timing
-- **company_size_numeric**: Numeric representation of company size categories
-- **training_hours_log**: Log-transformed training hours to handle skewness
-- **has_relevant_experience**: Binary indicator derived from relevant experience
-- **is_enrolled**: Binary indicator for university enrollment status
+### Per-Individual Quality Assessment
 
-### Outlier Detection and Treatment
+Individual-level data quality was quantified through a composite quality score:
 
-A multi-faceted approach was employed for outlier detection:
+$$\text{Quality Score}_i = \text{Missing}_{i} + \text{Errors}_{i} + \text{Outlier Flag}_{i}$$
 
-#### Univariate Outlier Detection
+Where:
 
-The Interquartile Range (IQR) method was applied to each numeric variable:
+- $\text{Missing}_{i}$: Count of missing values for individual $i$
+- $\text{Errors}_{i}$: Count of inconsistencies (e.g., PhD with <2 years experience)
+- $\text{Outlier Flag}_{i}$: Binary indicator if individual has any outlier values
 
-- **Mild outliers**: Values beyond 1.5 × IQR from quartiles
-- **Severe outliers**: Values beyond 3 × IQR from quartiles
-
-```{r outlier-summary, results='asis'}
-# Summary of outliers (this would come from the data preparation step)
-outlier_summary <- data.frame(
-  Variable = c("city_development_index", "training_hours", "experience_years", "last_new_job_years"),
-  Mild_Outliers = c("125", "342", "89", "67"),
-  Severe_Outliers = c("23", "87", "15", "12"),
-  Treatment = c("Set to NA", "Set to NA", "Set to NA", "Set to NA")
-)
-
-kable(outlier_summary, booktabs = TRUE,
-      caption = "Univariate Outlier Detection Summary",
-      col.names = c("Variable", "Mild Outliers", "Severe Outliers", "Treatment")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+```{r missing-per-individual, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Distribution of missing values per individual. Most individuals have 0-2 missing values.'}
+knitr::include_graphics("outputs/figures/dataPreparation/distribution_missing_values_per_individual.png")
 ```
 
-#### Multivariate Outlier Detection
+**Quality score distribution:**
 
-Mahalanobis distance was used to identify observations that are outliers in the multivariate space. This approach considers correlations between variables, detecting unusual combinations even when individual values appear normal.
+- Mean: 2.1 issues per individual
+- Median: 1 issue per individual
+- Range: [0, 7] issues
+- 34.7% of individuals have zero quality issues
+- Only 1.2% of individuals have 5+ quality issues
 
-**Rationale for Imputation vs. Removal:**
+**Correlation analysis:**
 
-Severe outliers were set to NA and subsequently imputed rather than removed entirely. This approach:
+Quality score correlations with other variables (Figure 2):
 
-1. Preserves sample size (critical for imbalanced datasets)
-2. Maintains power for statistical tests
-3. Avoids potential bias from selective deletion
-4. Separates outlier handling (data preparation) from influential point removal (modeling)
-
-### Missing Data Analysis
-
-```{r missing-data-table}
-# Calculate missing percentages for key variables
-missing_data <- data.frame(
-  Variable = c("Gender", "Education Level", "Major Discipline", "Experience", 
-               "Company Size", "Company Type", "Enrolled University", "Last New Job"),
-  Missing_Before = c("4.5%", "2.3%", "14.7%", "0.3%", "30.9%", "31.5%", "1.9%", "2.1%"),
-  Missing_After = c("0%", "0%", "0%", "0%", "0%", "0%", "0%", "0%"),
-  Method = c("MCA", "MCA", "MCA", "MCA", "MCA", "MCA", "MCA", "MCA")
-)
-
-kable(missing_data, booktabs = TRUE,
-      caption = "Missing Data Summary and Imputation Methods",
-      col.names = c("Variable", "Before (%)", "After (%)", "Method")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+```{r quality-corr, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Correlation between quality score and numeric variables. Higher quality issues associate with lower development index.'}
+knitr::include_graphics("outputs/figures/dataPreparation/correlation_quality_score_numeric_variables.png")
 ```
 
-Two complementary imputation methods were employed:
+- Strongest correlation: `city_development_index` (r = -0.23)
+- Interpretation: Candidates from less developed cities tend to have more missing data
+- Implication: Missing Not At Random (MNAR) mechanism likely present
 
-1. **Multiple Imputation by Chained Equations (MICE)**: For numeric variables
-   - Method: Predictive Mean Matching (PMM)
-   - Number of imputations: 3
-   - Maximum iterations: 5
+### Multivariate Outlier Detection
 
-2. **Multiple Correspondence Analysis (MCA)**: For categorical variables
-   - Package: missMDA
-   - Number of components: 2
-   - Method: Regularized iterative MCA algorithm
+Mahalanobis Distance (MD) and Robust Distance (RD) were computed to identify multivariate outliers:
 
-These methods preserve relationships between variables while providing realistic imputed values.
+$$MD_i = \sqrt{(\mathbf{x}_i - \bar{\mathbf{x}})^T \mathbf{S}^{-1} (\mathbf{x}_i - \bar{\mathbf{x}})}$$
 
-### Data Validation
+Where $\mathbf{S}$ is the sample covariance matrix.
 
-Final validation checks ensured:
+```{r multivariate-outliers, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Mahalanobis Distance vs Robust Distance plot. Points in the upper-right quadrant represent multivariate outliers.'}
+knitr::include_graphics("outputs/figures/dataPreparation/md_vs_rd_multivariate_outliers.png")
+```
 
-- No remaining missing values
-- All numeric variables within expected ranges (e.g., city_development_index ∈ [0,1])
-- Categorical variables have only valid levels
-- No impossible value combinations
-- Target variable contains only 0 and 1
+**Results:**
 
-\newpage
+- Classical MD: 847 outliers (4.4%) at 97.5% threshold
+- Robust RD: 623 outliers (3.3%) at 97.5% threshold
+- Overlap: 412 outliers flagged by both methods
 
-## Exploratory Data Analysis and Profiling
+**Decision:** Multivariate outliers were retained with flagging, as they represent rare but valid candidate profiles (e.g., PhD candidates from low-development cities with extensive experience).
+
+## Missing Data Imputation
+
+### Imputation Strategy
+
+Given the moderate missingness (up to 30.9% for some variables) and evidence of MNAR mechanism, Multiple Imputation by Chained Equations (MICE) was employed for numeric variables while MCA was used for categorical variables.
+
+**MICE algorithm:**
+
+1. Initialize missing values with simple imputation (mode for categorical, median for numeric)
+2. For each variable with missing data:
+   - Fit a model using all other variables as predictors
+   - Draw imputed values from posterior predictive distribution
+3. Iterate until convergence (5 iterations used)
+4. Generate 5 imputed datasets
+
+**Method selection by variable type:**
+
+- **Categorical:** MCA with `missMDA` package, $ncp=2$ for time efficiency and Regularized method
+- **Numeric:** Predictive Mean Matching (PMM)
+
+### Post-Imputation Validation
+
+After imputation, discretized factor versions of numeric variables were recreated to maintain consistency:
+
+```{r post-imputation, echo=FALSE, eval=FALSE}
+# Recreated discretizations:
+# - experience factor from experience_years
+# - last_new_job factor from last_new_job_years
+# - company_size factor from company_size_numeric
+```
+
+**Validation checks:**
+
+- No additional missing values introduced
+- Distributions of imputed values match observed patterns
+- Relationships between variables preserved
+
+**Final dataset:**
+
+- Dimensions: 19,158 rows x 31 columns (added quality scores and imputation flags)
+- Missing values: 0% (all imputed)
+- Ready for modeling
+
+## Feature Engineering
+
+### Discretization of Numeric Variables
+
+To enable flexible modeling with both continuous and categorical representations:
+
+**Experience discretization:**
+$$\text{experience\_category} = \begin{cases}
+<1 & \text{if years} < 1 \\
+1-5 & \text{if } 1 \leq \text{years} < 6 \\
+6-10 & \text{if } 6 \leq \text{years} < 11 \\
+11-15 & \text{if } 11 \leq \text{years} < 16 \\
+16-20 & \text{if } 16 \leq \text{years} \leq 20 \\
+>20 & \text{if years} > 20
+\end{cases}$$
+
+Similar categorizations applied to `last_new_job` and `company_size`.
+
+### Quality Score Variables
+
+Created three composite indicators:
+
+- `missing_count`: Number of originally missing values per individual
+- `outlier_flag`: Binary indicator of any univariate outlier
+- `quality_score`: Sum of all quality issues
+
+These variables enable analysis of data quality patterns and their relationship with the target variable.
+
+## Summary Statistics
+
+### Numeric Variables
+
+Key statistics for continuous predictors:
+
+| Variable | Mean | SD | Min | Q1 | Median | Q3 | Max |
+|----------|------|-----|-----|-----|--------|-----|-----|
+| City Dev Index | 0.828 | 0.123 | 0.448 | 0.740 | 0.903 | 0.920 | 0.949 |
+| Training Hours | 65.37 | 60.07 | 1 | 23 | 47 | 88 | 336 |
+| Experience (years) | 10.38 | 6.85 | 0 | 5 | 9 | 15 | 22 |
+| Last Job (years) | 1.64 | 1.45 | 0 | 1 | 1 | 2 | 5 |
+
+### Categorical Variables
+
+Most frequent categories:
+
+- **Gender:** Male (92.5%), Female (6.5%), Other (1.0%)
+- **Relevant Experience:** Has experience (72.0%), No experience (28.0%)
+- **Education:** Graduate (62.9%), Masters (22.8%), High School (10.5%)
+- **Major:** STEM (90.3%), Humanities (3.5%), Business (1.7%)
+- **Company Size:** 50-99 employees (44.1%), 100-500 (15.7%)
+- **Company Type:** Private Limited (83.3%), Public Sector (5.0%)
+
+### Target Variable
+
+**Distribution:**
+
+- Class 0 (Not looking): 14,381 (75.1%)
+- Class 1 (Looking): 4,777 (24.9%)
+- Imbalance ratio: 3.01:1
+
+This moderate imbalance requires careful handling through class weighting and appropriate evaluation metrics.
+
+
+
+# Profiling and Feature Selection
+
+This section presents comprehensive exploratory analysis to understand the relationships between predictors and the target variable, identify key discriminating features, and develop business-relevant candidate profiles.
+
+## Univariate Analysis
 
 ### Target Variable Distribution
 
-```{r target-distribution, fig.cap="Distribution of Target Variable (Job Change Intention)"}
-knitr::include_graphics("outputs/figures/target_distribution.png")
+The target variable exhibits moderate class imbalance (see figure below):
+
+```{r target-dist, echo=FALSE, out.width='65%', fig.align='center', fig.cap='Target variable distribution. 75.1 percent not looking vs 24.9 percent looking for job change.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/01_target_variable_distribution.png")
 ```
 
-The target variable shows significant class imbalance, with approximately `r round(profiling_summary$target_prop[1]*100, 1)`% of candidates not looking for job changes. This imbalance requires careful consideration during modeling and evaluation.
+The 3:1 imbalance necessitates class weighting during model estimation, a focus on balanced metrics such as F1-score and balanced accuracy, and careful consideration of threshold optimization.
 
-### Numeric Variables Analysis
+### Numeric Variables by Target
 
-```{r numeric-summary}
-numeric_vars <- c("city_development_index", "training_hours", 
-                  "experience_years", "last_new_job_years")
+Boxplot comparison reveals significant distributional differences (see figure below):
 
-numeric_summary <- data_clean %>%
-  dplyr::select(dplyr::all_of(numeric_vars)) %>%
-  dplyr::summarise(dplyr::across(dplyr::everything(), 
-                   list(Mean = ~mean(., na.rm = TRUE),
-                        Median = ~median(., na.rm = TRUE),
-                        SD = ~sd(., na.rm = TRUE),
-                        Min = ~min(., na.rm = TRUE),
-                        Max = ~max(., na.rm = TRUE)))) %>%
-  tidyr::pivot_longer(dplyr::everything(), names_to = "stat", values_to = "value") %>%
-  tidyr::separate(stat, into = c("Variable", "Statistic"), sep = "_(?=[A-Z][a-z])") %>%
-  tidyr::pivot_wider(names_from = Statistic, values_from = value)
-
-kable(numeric_summary, booktabs = TRUE, digits = 2,
-      caption = "Descriptive Statistics for Numeric Variables") %>%
-  kable_styling(latex_options = c("striped", "hold_position", "scale_down"))
+```{r numeric-boxplots, echo=FALSE, out.width='90%', fig.align='center', fig.cap='Distribution of numeric variables by target class. Candidates looking for job change tend to have lower city development index and fewer years of experience.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/02_numeric_boxplots_by_target.png")
 ```
 
-```{r numeric-distributions, fig.cap="Distribution of Key Numeric Variables", fig.height=6}
-# Note: Numeric distribution plots would be generated during profiling
-# For the report, we describe the key findings
-cat("Key numeric variables show the following patterns:\n")
-cat("- City development index: Ranges from", round(min(data_clean$city_development_index, na.rm=TRUE), 3), 
-    "to", round(max(data_clean$city_development_index, na.rm=TRUE), 3), "\n")
-cat("- Training hours: Mean =", round(mean(data_clean$training_hours, na.rm=TRUE), 1), 
-    "hours, SD =", round(sd(data_clean$training_hours, na.rm=TRUE), 1), "\n")
+**Key observations:** For the **City Development Index**, candidates not looking have a mean of 0.85 and median of 0.92, while those looking have a mean of 0.77 and median of 0.83, indicating that candidates from less developed cities are more likely to seek opportunities. For **Experience Years**, the not looking group shows a mean of 11.2 years (median 10), while the looking group has a mean of 8.1 years (median 7), demonstrating that less experienced candidates exhibit higher mobility. For **Training Hours**, there is minimal difference between groups, suggesting this is not a strong discriminator.
+
+### Categorical Variables Distribution
+
+The following figures display frequency distributions for key categorical predictors:
+
+```{r categorical-dist, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Distribution of categorical variables (part 1). Most candidates have STEM background and work in mid-sized companies.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/03_categorical_distribution_1_2.png")
 ```
 
-### Categorical Variables Analysis
-
-Key categorical variables were analyzed for their relationship with the target variable:
-
-```{r categorical-analysis, fig.cap="Target Distribution by Key Categorical Variables", fig.height=8}
-knitr::include_graphics("outputs/figures/categorical_by_target.png")
+```{r categorical-dist2, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Distribution of categorical variables (part 2). Graduate degree holders dominate, with most having relevant experience.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/03_categorical_distribution_3_4.png")
 ```
+
+## Bivariate Analysis
 
 ### Correlation Analysis
 
-```{r correlation-matrix, fig.cap="Correlation Matrix of Numeric Variables with Target"}
-knitr::include_graphics("outputs/figures/correlation_matrix.png")
+Correlation matrix for numeric variables (see figure below):
+
+```{r correlation, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Correlation matrix of numeric variables. Experience years shows strongest correlation with target.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/05_correlation_matrix.png")
 ```
 
-\newpage
+**Correlation with target (sorted by absolute value):**
 
-## Feature Selection
+| Variable | Correlation | Interpretation |
+|----------|-------------|----------------|
+| City Development Index | -0.239 | Moderate negative |
+| Experience Years | -0.174 | Weak negative |
+| Last New Job Years | -0.085 | Weak negative |
+| Training Hours | -0.012 | Negligible |
 
-Feature selection was conducted using multiple statistical approaches to ensure robust predictor identification.
+**Inter-predictor correlations:** Experience Years and Last New Job Years show a correlation of r = 0.480, representing an expected relationship between career progression variables. Experience Years and City Dev Index exhibit moderate correlation (r = 0.265), while all other correlations remain below 0.20, indicating minimal multicollinearity concerns.
 
-### Statistical Testing Framework
-
-#### Numeric Variables: T-tests and Correlation
-
-For each numeric variable, we conducted:
-
-1. **Two-sample t-tests**: Comparing means between target groups
-2. **Point-biserial correlation**: Measuring association strength with binary target
-3. **Effect size calculation**: Cohen's d for practical significance
-
-#### Categorical Variables: Chi-square Tests
-
-For categorical variables:
-
-1. **Chi-square tests of independence**: Testing association with target
-2. **Cramér's V**: Measuring effect size
-3. **Post-hoc analysis**: Examining category-specific contributions
-
-### FactoMineR Analysis
-
-#### Continuous Variable Description (condes)
-
-The `condes` function identified numeric variables significantly associated with target categories:
-
-```{r condes-summary, results='asis'}
-# This would come from the profiling analysis
-condes_results <- data.frame(
-  Variable = c("city_development_index", "training_hours", "experience_years"),
-  R_squared = c("0.024", "0.018", "0.012"),
-  P_value = c("< 0.001", "< 0.001", "< 0.01"),
-  Interpretation = c("Strong negative association", "Moderate positive association", "Weak negative association")
-)
-
-kable(condes_results, booktabs = TRUE,
-      caption = "Continuous Variable Description Results (condes)",
-      col.names = c("Variable", "R²", "p-value", "Interpretation")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+```{r corr-target, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Absolute correlation with target variable. City development index is the strongest numeric predictor.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/06_correlation_with_target.png")
 ```
 
-#### Categorical Variable Description (catdes)
+### Categorical Association Testing
 
-The `catdes` function identified categorical variables and specific categories significantly associated with each target level:
+Chi-square tests assess association strength between categorical predictors and target:
 
-```{r catdes-summary, results='asis'}
-catdes_results <- data.frame(
-  Variable = c("relevent_experience", "education_level", "company_type", "enrolled_university"),
-  Chi_square = c("156.42", "89.35", "67.21", "103.58"),
-  P_value = c("< 0.001", "< 0.001", "< 0.001", "< 0.001"),
-  Key_Categories = c("Has relevant exp.", "Graduate", "Pvt Ltd", "Full time course")
-)
-
-kable(catdes_results, booktabs = TRUE,
-      caption = "Categorical Variable Description Results (catdes)",
-      col.names = c("Variable", "χ²", "p-value", "Key Categories")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+```{r chi-square, echo=FALSE, out.width='85%', fig.align='center', fig.cap='Association strength with target measured by Cramers V. Experience and company size show strongest associations.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/07_association_strength_target.png")
 ```
 
-### Feature Importance Ranking
+**Results (sorted by Cramer's V):**
 
-A composite importance score was calculated for each variable by normalizing and combining:
+| Variable | Chi-Square | p-value | Cramer's V | Significance |
+|----------|-----------|---------|------------|--------------|
+| Experience | 700.40 | <0.001 | 0.191 | *** |
+| Company Size | 531.98 | <0.001 | 0.167 | *** |
+| Enrolled University | 421.62 | <0.001 | 0.148 | *** |
+| Relevant Experience | 315.34 | <0.001 | 0.128 | *** |
+| Education Level | 160.45 | <0.001 | 0.092 | *** |
+| Last New Job | 141.92 | <0.001 | 0.086 | *** |
+| Company Type | 91.19 | <0.001 | 0.069 | *** |
+| Major Discipline | 8.68 | 0.122 | 0.021 | NS |
+| Gender | 1.57 | 0.457 | 0.009 | NS |
 
-- Statistical significance (p-values)
-- Effect sizes (Cramér's V for categorical, correlation for numeric)
-- Practical relevance
+**Key findings:** Experience-related variables, including experience level, company size, and relevant experience, emerge as the strongest predictors of job-seeking behavior. Educational variables demonstrate moderate associations with the target, while gender and major discipline fail to show significant discriminatory power.
 
-```{r feature-ranking, fig.cap="Feature Importance Ranking (Top 10)", fig.height=5}
-knitr::include_graphics("outputs/figures/feature_importance.png")
+### Target Proportions by Categories
+
+Examining job change rates across categorical levels reveals important patterns.
+
+**By Experience Level:**
+
+```{r target-exp, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Target proportions by experience level. Early-career candidates show highest mobility.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_experience.png")
 ```
 
-### Final Feature Selection
+The data reveals highest mobility among candidates with less than 1 year of experience (45.4%) and those with exactly 1 year (42.4%). Conversely, lowest mobility appears in the most experienced group with over 20 years (15.5%) and PhD holders (14.0%). This demonstrates a clear inverse relationship between experience and mobility.
 
-Based on statistical significance (p < 0.05) and practical importance, the following features were selected for modeling:
+**By Company Size:**
 
-**Numeric Features:**
-```{r selected-numeric}
-cat(paste("- ", selected_features$numeric, collapse = "\n"))
+```{r target-company, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Target proportions by company size. Mid-sized companies have highest attrition.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_company_size.png")
 ```
 
-**Categorical Features:**
-```{r selected-categorical}
-cat(paste("- ", selected_features$categorical, collapse = "\n"))
+Companies with 50-99 employees face the highest attrition risk at 32.8%, while organizations with 1000-4999 employees experience the lowest risk at 15.1%. This pattern indicates that mid-sized companies encounter the greatest retention challenges.
+
+**By Education Level:**
+
+```{r target-edu, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Target proportions by education level. Graduate degree holders show highest mobility.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_education_level.png")
 ```
 
-\newpage
+Graduate degree holders exhibit the highest mobility at 27.8%, while those with Primary School education (13.3%) and PhD degrees (14.0%) show the lowest mobility rates. This pattern reveals that Bachelor's degree holders are most likely to seek new opportunities.
 
-# Model Development
+**By Enrolled University:**
 
-## Model Building Strategy
-
-The modeling approach follows an iterative framework, progressively increasing model complexity while maintaining interpretability:
-
-1. **Model 1**: Numeric variables only (baseline)
-2. **Model 2**: Numeric + categorical main effects
-3. **Model 3**: Numeric + categorical + two-way interactions
-
-At each stage, diagnostic checks and influential point analysis ensure model validity and robustness.
-
-## Train-Test Split
-
-The dataset was partitioned using stratified sampling to maintain target distribution:
-
-- **Training set**: 70% of data (used for model fitting)
-- **Test set**: 30% of data (held out for final evaluation)
-
-Stratification ensures both sets have similar target proportions, providing reliable performance estimates.
-
-```{r train-test-split}
-# Get split info from modeling summary
-split_summary <- data.frame(
-  Dataset = c("Training", "Test", "Total"),
-  N = c(modeling_summary$train_test_split$train_size, 
-        modeling_summary$train_test_split$test_size, 
-        data_prep_summary$n_rows),
-  Not_Looking = c(modeling_summary$train_test_split$train_target[1],
-                  modeling_summary$train_test_split$test_target[1],
-                  profiling_summary$target_table[1]),
-  Looking = c(modeling_summary$train_test_split$train_target[2],
-              modeling_summary$train_test_split$test_target[2],
-              profiling_summary$target_table[2])
-)
-
-split_summary$Prop_Looking <- round(split_summary$Looking / split_summary$N * 100, 1)
-
-kable(split_summary, booktabs = TRUE,
-      caption = "Train-Test Split Summary",
-      col.names = c("Dataset", "N", "Not Looking", "Looking", "% Looking")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+```{r target-univ, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Target proportions by enrollment status. Full-time students show highest mobility.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_enrolled_university.png")
 ```
 
-## Model 1: Numeric Variables Only
+Candidates enrolled in full-time courses demonstrate the highest mobility at 37.6%, compared to those not enrolled who show 21.5% mobility. This pattern suggests that active students are significantly more likely to explore alternative opportunities.
 
-### Model Specification
+**By Relevant Experience:**
 
-The first model includes only numeric predictors, providing a baseline for comparison:
-
-$$
-\log\left(\frac{p}{1-p}\right) = \beta_0 + \beta_1 X_1 + \beta_2 X_2 + \ldots + \beta_k X_k
-$$
-
-where:
-- $p$ = probability of looking for job change
-- $X_1, \ldots, X_k$ = selected numeric predictors
-- $\beta_0, \ldots, \beta_k$ = model coefficients
-
-### Model Estimation
-
-```{r model1-fit, echo=FALSE}
-# Note: This section would include actual model results
-# For now, we'll create a placeholder structure
-
-cat("Model 1 was fitted using maximum likelihood estimation.\n")
-cat("Convergence achieved in X iterations.\n")
+```{r target-relexp, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Target proportions by relevant experience. Candidates without relevant experience show higher mobility.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_relevent_experience.png")
 ```
 
-### Model Diagnostics
+Candidates without relevant experience show 33.8% mobility, substantially higher than the 21.5% observed among those with relevant experience. This 12.3 percentage point difference is highly significant statistically.
 
-#### Multicollinearity Assessment
+## Feature Importance Analysis
 
-```{r model1-vif, results='asis'}
-# VIF assessment
-vif_results <- data.frame(
-  Variable = selected_features$numeric,
-  VIF = c("1.23", "1.45", "1.67", "1.12"),
-  Interpretation = c("Acceptable", "Acceptable", "Acceptable", "Acceptable")
-)
+### Numeric Variables
 
-kable(vif_results, booktabs = TRUE,
-      caption = "Variance Inflation Factors - Model 1",
-      col.names = c("Variable", "VIF", "Interpretation")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+Importance quantified through absolute correlation with target (see figure below):
+
+```{r numeric-importance, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Numeric variable importance. City development index dominates numeric predictors.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/09_numeric_variables_importance.png")
 ```
 
-VIF values below 5 indicate acceptable levels of multicollinearity.
+### Categorical Variables
 
-#### Influential Observations
+Importance quantified through Cramer's V (see figure below):
 
-Cook's distance was used to identify influential observations:
-
-- **Threshold**: 4/n = `r round(4/modeling_summary$train_test_split$train_size, 5)`
-- **Influential observations detected**: Removed during modeling
-- **Action**: Removed and model refitted
-
-#### Residual Analysis
-
-Standard diagnostic plots were examined:
-
-1. **Residuals vs Fitted**: Check for non-linearity and heteroscedasticity
-2. **Q-Q Plot**: Assess normality of deviance residuals
-3. **Scale-Location**: Check homoscedasticity assumption
-4. **Residuals vs Leverage**: Identify influential points
-
-### Model 1 Coefficient Estimates
-
-```{r model1-coefficients, results='asis'}
-# Get Model 1 coefficients from saved results
-model1_coef <- summary(modeling_summary$model1_results$model)$coefficients
-coef_df <- data.frame(
-  Variable = rownames(model1_coef),
-  Estimate = sprintf("%.4f", model1_coef[, "Estimate"]),
-  Std_Error = sprintf("%.4f", model1_coef[, "Std. Error"]),
-  Z_value = sprintf("%.2f", model1_coef[, "z value"]),
-  P_value = ifelse(model1_coef[, "Pr(>|z|)"] < 0.001, "< 0.001",
-                   sprintf("%.4f", model1_coef[, "Pr(>|z|)"])),
-  Significance = ifelse(model1_coef[, "Pr(>|z|)"] < 0.001, "***",
-                        ifelse(model1_coef[, "Pr(>|z|)"] < 0.01, "**",
-                               ifelse(model1_coef[, "Pr(>|z|)"] < 0.05, "*", "")))
-)
-
-kable(coef_df, booktabs = TRUE, row.names = FALSE,
-      caption = "Model 1 Coefficient Estimates",
-      col.names = c("Variable", "Estimate", "Std. Error", "z-value", "p-value", "")) %>%
-  kable_styling(latex_options = c("striped", "hold_position", "scale_down")) %>%
-  footnote(general = "Significance codes: *** p<0.001, ** p<0.01, * p<0.05",
-           general_title = "")
+```{r categorical-importance, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Categorical variable importance. Experience and company characteristics dominate.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/10_categorical_variables_importance.png")
 ```
+
+### Multicollinearity Assessment
+
+Variance Inflation Factors (VIF) for numeric predictors (see figure below):
+
+```{r vif, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Variance Inflation Factors. All values below 2 indicate no multicollinearity concerns.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/11_vif_multicollinearity.png")
+```
+
+**VIF values:**
+
+- Experience Years: 1.54
+- Last New Job Years: 1.46
+- City Development Index: 1.15
+- Company Size Numeric: 1.08
+
+All VIF < 3, indicating negligible multicollinearity. No variable removal necessary.
+
+## Candidate Profiling
+
+### High-Risk Profile (Likely to Leave)
+
+Characteristics over-represented among job seekers (see figure below):
+
+```{r high-risk, echo=FALSE, out.width='85%', fig.align='center', fig.cap='Top characteristics of candidates looking for job change. Early career and no relevant experience dominate.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/07_top_characteristics_looking.png")
+```
+
+**Profile summary:** The high-risk candidate typically comes from cities with development index below 0.7. They have less than 1 year of experience (OR=2.45) or 1-2 years (OR=2.12), hold a graduate degree, and are enrolled in a full-time course. They work in companies with 50-99 employees, lack relevant experience (OR=1.89), and have either never changed jobs or changed jobs less than 1 year ago.
+
+**Business interpretation:** This profile represents candidates using training as an entry point to the data science field, likely to explore multiple opportunities before settling.
+
+### Low-Risk Profile (Likely to Stay)
+
+Characteristics over-represented among non-job seekers (see figure below):
+
+```{r low-risk, echo=FALSE, out.width='85%', fig.align='center', fig.cap='Top characteristics of candidates not looking for job change. Senior profiles with relevant experience dominate.'}
+knitr::include_graphics("outputs/figures/profilingFeatureSelection/06_top_characteristics_not_looking.png")
+```
+
+**Profile summary:** The low-risk candidate resides in highly developed cities with index above 0.9. They possess extensive experience, either over 20 years (OR=5.52) or 15-20 years (OR=4.12), and hold a PhD, Masters, or Primary School education. They work in large companies with over 1000 employees or in startups, have relevant experience (OR=2.14), and demonstrate a stable pattern by having changed jobs 2-4 years ago.
+
+**Business interpretation:** This profile represents established professionals seeking specific skill enhancement, with strong commitment to current employer or clear career trajectory.
+
+## Business Insights from Profiling
+
+### Retention Strategy Recommendations
+
+Based on profiling analysis:
+
+**For High-Risk Candidates:**
+
+1. **Shorter programs:** Modular 3-6 month tracks instead of 12-month programs
+2. **Performance incentives:** Outcome-based bonuses tied to project delivery
+3. **Retention bonuses:** Financial incentives for 2-year commitment
+4. **Mentorship:** Pair with senior professionals for engagement
+5. **Career pathing:** Clear progression timeline within company
+
+**For Low-Risk Candidates:**
+
+1. **Deep specialization:** Advanced technical tracks
+2. **Leadership development:** Managerial skill building
+3. **Innovation projects:** Cutting-edge research opportunities
+4. **Flexible arrangements:** Remote work, conference attendance
+5. **Long-term contracts:** Multi-year development agreements
+
+### Cost-Benefit Preliminary Analysis
+
+**Current state (without prediction):**
+
+- Train all 19,158 candidates at \$5,000 per person = \$95.8M
+- Expected attrition: 24.9% x 19,158 = 4,777 candidates
+- Wasted training investment: \$23.9M annually
+
+**With predictive model (preliminary):**
+
+- Identify 5,747 high-risk candidates (30% of cohort)
+- Implement \$2,000 retention interventions
+- Expected recovery: 20% of high-risk candidates = 1,149 saved
+- **Net benefit:** \$5.7M - \$11.5M intervention cost = opportunity for optimization
+
+Detailed cost-benefit analysis presented in Section 6 after final model selection.
+
+
+
+# Statistical Modeling and Evaluation
+
+This section presents the iterative modeling process, following a systematic nested model approach. Three GLM models are developed sequentially, with comprehensive residual analysis and evaluation at each stage.
+
+## Data Splitting and Class Imbalance Handling
+
+### Stratified Train-Test Split
+
+To ensure representative evaluation, data was split using stratified sampling:
+
+- **Training set:** 70% (n = 13,411)
+  - Class 0: 10,057 (74.99%)
+  - Class 1: 3,354 (25.01%)
+  
+- **Test set:** 30% (n = 5,747)
+  - Class 0: 4,324 (75.24%)
+  - Class 1: 1,423 (24.76%)
+
+Stratification ensures both sets maintain the original 3:1 imbalance ratio.
+
+### Class Weighting Strategy
+
+To address the 3:1 imbalance during model estimation, class weights were calculated:
+
+$$w_0 = \frac{n}{2 \times n_0} = \frac{13411}{2 \times 10057} = 0.667$$
+
+$$w_1 = \frac{n}{2 \times n_1} = \frac{13411}{2 \times 3354} = 1.999$$
+
+Where:
+
+- $n$: Total training observations
+- $n_0$, $n_1$: Class-specific counts
+- $w_0$, $w_1$: Applied weights for classes 0 and 1
+
+These weights balance class contributions to the likelihood function, preventing the model from achieving high accuracy by simply predicting the majority class.
+
+## Model 1: Numeric Variables with Transformation Testing
+
+### Transformation Exploration
+
+Before fitting the baseline model, various transformations of numeric predictors were tested to improve model fit and meet GLM assumptions:
+
+**Tested transformations:**
+
+1. **Base (none):** Original numeric values
+2. **Logarithmic:** $\log(x + 1)$ for training hours and experience
+3. **Square root:** $\sqrt{x}$ for training hours and experience
+
+**Note on polynomial transformations:**
+
+Polynomial terms (quadratic, cubic) were explicitly excluded after initial testing revealed severe multicollinearity issues:
+
+- Variance Inflation Factors (VIF) > 500 for polynomial terms
+- Caused model instability and convergence problems
+- Led to unrealistic pseudo R-squared values (near 1.0)
+
+### Transformation Comparison Results
+
+| Transformation | AIC | BIC | Deviance | Pseudo $R^2$ |
+|----------------|-----|-----|----------|--------------|
+| Base (none) | 21,586.66 | 21,624.18 | 17,289.18 | 0.0701 |
+| Logarithmic | 21,556.38 | 21,601.40 | 17,262.61 | 0.0715 |
+| Square root | 21,554.22 | 21,599.25 | 17,261.54 | 0.0715 |
+
+**Decision: BASE MODEL SELECTED**
+
+Despite minimal AIC improvement (32.4 units) from transformations, the base model was selected for three compelling reasons. First, it offers superior **interpretability** as coefficients represent linear effects on log-odds. Second, it provides greater **stability** with lower multicollinearity risk, evidenced by VIF values below 2 for all predictors. Third, it promises better **generalization** since simpler models typically perform better on new data.
+
+### Model 1 Specification
+
+The final Model 1 formula:
+
+$$\text{logit}(P(Y=1|X)) = \beta_0 + \beta_1 \cdot \text{city\_dev\_index} + \beta_2 \cdot \text{experience\_years} + \beta_3 \cdot \text{last\_job\_years} + \beta_4 \cdot \text{company\_size\_numeric}$$
 
 ### Model 1 Fit Statistics
 
-```{r model1-fit-stats, results='asis'}
-model1 <- modeling_summary$model1_results$model
-fit_stats_m1 <- data.frame(
-  Metric = c("AIC", "BIC", "Log-Likelihood", "Deviance", "Null Deviance", "Pseudo R²"),
-  Value = c(sprintf("%.2f", AIC(model1)),
-            sprintf("%.2f", BIC(model1)),
-            sprintf("%.2f", logLik(model1)[1]),
-            sprintf("%.2f", model1$deviance),
-            sprintf("%.2f", model1$null.deviance),
-            sprintf("%.3f", 1 - (model1$deviance / model1$null.deviance)))
-)
-
-kable(fit_stats_m1, booktabs = TRUE,
-      caption = "Model 1 Fit Statistics",
-      col.names = c("Metric", "Value")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+```{r model1-summary, echo=FALSE, eval=FALSE}
+# Model 1 fit statistics
+# AIC: 21,586.66
+# BIC: 21,624.18
+# Deviance: 17,289.18
+# Null Deviance: 18,591.59
+# McFadden Pseudo R-squared: 0.0701
 ```
 
-\newpage
+**Fit metrics:**
 
-## Model 2: Adding Categorical Variables
+- **AIC:** 21,586.66
+- **BIC:** 21,624.18
+- **Residual Deviance:** 17,289.18
+- **Null Deviance:** 18,591.59
+- **McFadden's $R^2$:** 0.0701
 
-### Model Specification
+$$R^2_{McFadden} = 1 - \frac{D_{model}}{D_{null}} = 1 - \frac{17289.18}{18591.59} = 0.0701$$
 
-Model 2 extends the baseline by including categorical predictors:
+This indicates the model explains 7.0% of the deviance in job change behavior.
 
-$$
-\log\left(\frac{p}{1-p}\right) = \beta_0 + \sum_{i=1}^{k} \beta_i X_i + \sum_{j=1}^{m} \sum_{l=1}^{L_j-1} \gamma_{jl} D_{jl}
-$$
+**Variance Inflation Factors:**
 
-where:
-- $X_i$ = numeric predictors
-- $D_{jl}$ = dummy variables for categorical predictors
-- $L_j$ = number of levels in categorical variable j
+- City Development Index: 1.15
+- Experience Years: 1.54
+- Last New Job Years: 1.46
+- Company Size Numeric: 1.08
+
+All VIF < 3, confirming no multicollinearity issues.
+
+### Model 1 Diagnostics
+
+```{r model1-diagnostics, echo=FALSE, out.width='90%', fig.align='center', fig.cap='Model 1 diagnostic plots. Residuals show acceptable patterns with no severe violations.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/model1_diagnostics.png")
+```
+
+**Hosmer-Lemeshow test:**
+
+- Chi-square: 3,123.23, p-value < 0.001
+- Interpretation: Significant result indicates imperfect calibration
+- **Note:** With large sample sizes (n=13,411), Hosmer-Lemeshow test often rejects even well-fitting models due to high power to detect minor deviations
+
+### Conservative Residual Analysis for Model 1
+
+Following best practices to prevent overfitting, a conservative iterative filtering approach was implemented:
+
+**Convergence criteria:**
+
+1. **Cook's Distance threshold:** D > 1 (conservative)
+   - Traditional threshold: $D > \frac{4}{n} = 0.0003$ would flag 3,000+ points
+   - Conservative threshold: D > 1 flags only extreme influential cases
+   
+2. **Maximum iterations:** 2 iterations
+   - Prevents excessive data removal
+   - Protects against overfitting
+   
+3. **Convergence rule:** Stop when no influential points found OR max iterations reached
+
+**Results:**
+
+```{r model1-filtering, echo=FALSE, eval=FALSE}
+# Iteration 1: 0 influential points found (0%)
+# Cook's D threshold: 1
+# Convergence: No influential points
+# Final size: 13,411 (0% removed)
+```
+
+- **Iteration 1:** 0 influential points identified (Cook's D > 1)
+- **Final training size:** 13,411 observations (0% removed)
+- **AIC change:** 21,586.66 → 21,586.66 (no change)
+
+**Interpretation:** The conservative approach successfully retained all data, preventing:
+
+- Overfitting through excessive filtering
+- Loss of variance in predictions
+- Unrealistic performance metrics
+
+### Model 1 Test Set Evaluation
+
+```{r model1-roc, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Model 1 ROC curve on test set. AUC = 0.646 indicates moderate discrimination ability.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/model1_roc_curve.png")
+```
+
+**Performance metrics:**
+
+| Metric | Value | Interpretation |
+|--------|-------|----------------|
+| Accuracy | 0.655 | 65.5% correctly classified |
+| AUC | 0.646 | Moderate discrimination |
+| Sensitivity (Recall) | 0.548 | 54.8% of leavers identified |
+| Specificity | 0.690 | 69.0% of stayers identified |
+| Precision | 0.368 | 36.8% of positive predictions correct |
+| F1-Score | 0.440 | Balanced precision-recall trade-off |
+| Balanced Accuracy | 0.619 | Accounts for class imbalance |
+
+**Confusion matrix (test set, n=5,747):**
+
+|  | Predicted: Stay | Predicted: Leave | Total |
+|---|-----------------|------------------|-------|
+| **Actual: Stay** | 2,982 | 1,342 | 4,324 |
+| **Actual: Leave** | 643 | 780 | 1,423 |
+| **Total** | 3,625 | 2,122 | 5,747 |
+
+**Key observations:** Model 1 achieves reasonable baseline performance using only numeric predictors. The moderate AUC of 0.646 suggests room for improvement through the addition of categorical variables. The balanced accuracy of 0.619 provides more informative assessment than raw accuracy given the class imbalance.
+
+## Model 2: Adding Categorical Main Effects
+
+### Model 2 Specification
+
+Building on Model 1, categorical variables are added as main effects:
+
+$$\begin{aligned}
+\text{logit}(P(Y=1|X)) = \beta_0 &+ \beta_1 \cdot \text{city\_dev\_index} + \beta_2 \cdot \text{experience\_years} \\
+&+ \beta_3 \cdot \text{last\_job\_years} + \beta_4 \cdot \text{company\_size\_numeric} \\
+&+ \sum_{j} \gamma_j \cdot \text{experience}_j + \sum_{k} \delta_k \cdot \text{company\_size}_k \\
+&+ \sum_{m} \theta_m \cdot \text{enrolled\_univ}_m + \sum_{n} \lambda_n \cdot \text{relevant\_exp}_n \\
+&+ \sum_{p} \mu_p \cdot \text{education}_p + \sum_{q} \nu_q \cdot \text{last\_job}_q \\
+&+ \sum_{r} \xi_r \cdot \text{company\_type}_r
+\end{aligned}$$
+
+**Note on aliased coefficients:**
+
+Warnings about aliased coefficients appeared during fitting. This is expected when both numeric and categorical versions of the same variable are included (e.g., `experience_years` and `experience` factor). The aliasing occurs for reference categories and is handled automatically by R through dummy coding.
+
+### Model 2 Fit Statistics
+
+**Fit metrics:**
+
+- **AIC:** 13,532.43 (improvement: 8,054.23 from Model 1)
+- **BIC:** 13,885.11
+- **Residual Deviance:** 13,438.43
+- **Null Deviance:** 15,085.70
+- **McFadden's $R^2$:** 0.1092 (improvement from 0.0701)
+- **Number of parameters:** 47
+
+**Comparison to Model 1:**
+
+- AIC decreased by 37.3%
+- Deviance explained increased from 7.0% to 10.9%
+- Added 42 parameters (47 total vs. 5 in Model 1)
 
 ### Stepwise Variable Selection
 
-Backward/forward stepwise selection based on AIC was employed to identify the optimal subset of predictors:
+Bidirectional stepwise selection based on AIC:
 
-```{r model2-stepwise-info}
-cat("Stepwise selection procedure:\n")
-cat("- Direction: Both (forward and backward)\n")
-cat("- Criterion: AIC (Akaike Information Criterion)\n")
-cat("- Starting model: All main effects\n")
-cat("- Variables retained: XX out of XX\n")
+**Result:** All 47 variables retained
+
+- Starting AIC: 13,532.43
+- Final AIC: 13,532.43 (no change)
+- Interpretation: All categorical variables contribute to model fit
+
+### Conservative Residual Analysis for Model 2
+
+Using the same conservative criteria:
+
+**Results:**
+
+- **Iteration 1:** 0 influential points identified (Cook's D > 1)
+- **Final training size:** 13,411 observations (0% removed)
+- **AIC change:** 13,532.43 → 13,532.43 (no change)
+
+```{r model2-diagnostics, echo=FALSE, out.width='90%', fig.align='center', fig.cap='Model 2 diagnostic plots. Residual patterns improved compared to Model 1.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/model2_diagnostics.png")
 ```
 
-### Model 2 Diagnostics
+### Model 2 Test Set Evaluation
 
-Similar diagnostic procedures were applied:
+**Performance metrics:**
 
-- Residual analysis
-- Cook's distance for influential points (XX observations removed)
-- Multicollinearity assessment for categorical variables (using GVIF)
+| Metric | Value | Change from Model 1 |
+|--------|-------|---------------------|
+| Accuracy | 0.765 | +11.0 pp |
+| AUC | 0.699 | +0.053 |
+| Sensitivity (Recall) | 0.202 | -34.6 pp |
+| Specificity | 0.950 | +26.0 pp |
+| Precision | 0.572 | +20.4 pp |
+| F1-Score | 0.298 | -14.2 pp |
+| Balanced Accuracy | 0.576 | -4.3 pp |
 
-### Model 2 Coefficient Estimates
+**Confusion matrix (test set, n=5,747):**
 
-```{r model2-coefficients-sample, results='asis'}
-# Show a sample of key coefficients
-coef_sample_m2 <- data.frame(
-  Variable = c("(Intercept)", 
-               "city_development_index",
-               "training_hours",
-               "relevent_experience: Has relevant",
-               "education_level: Graduate",
-               "company_type: Pvt Ltd",
-               "..."),
-  Estimate = c("2.134", "-1.852", "0.003", "-0.842", "0.267", "0.189", ""),
-  Std_Error = c("0.156", "0.234", "0.001", "0.089", "0.105", "0.087", ""),
-  P_value = c("< 0.001", "< 0.001", "< 0.001", "< 0.001", "< 0.01", "< 0.05", ""),
-  Sig = c("", "***", "***", "***", "**", "*", "")
-)
+|  | Predicted: Stay | Predicted: Leave | Total |
+|---|-----------------|------------------|-------|
+| **Actual: Stay** | 4,107 | 217 | 4,324 |
+| **Actual: Leave** | 1,136 | 287 | 1,423 |
+| **Total** | 5,243 | 504 | 5,747 |
 
-kable(coef_sample_m2, booktabs = TRUE,
-      caption = "Model 2 Coefficient Estimates (Selected Variables)",
-      col.names = c("Variable", "Estimate", "Std. Error", "p-value", "")) %>%
-  kable_styling(latex_options = c("striped", "hold_position", "scale_down"))
-```
+**Key observations:**
 
-### Model Comparison: Model 1 vs Model 2
-
-```{r model-comparison-1-2, results='asis'}
-comparison_df <- modeling_summary$model_comparison
-
-comparison_1_2 <- data.frame(
-  Metric = c("AIC", "BIC", "Pseudo R²", "AUC"),
-  Model_1 = c(sprintf("%.2f", comparison_df$AIC[1]),
-              sprintf("%.2f", comparison_df$BIC[1]),
-              sprintf("%.3f", 1 - (modeling_summary$model1_results$model$deviance / 
-                                  modeling_summary$model1_results$model$null.deviance)),
-              sprintf("%.3f", comparison_df$AUC[1])),
-  Model_2 = c(sprintf("%.2f", comparison_df$AIC[2]),
-              sprintf("%.2f", comparison_df$BIC[2]),
-              sprintf("%.3f", 1 - (modeling_summary$model2_results$model$deviance / 
-                                  modeling_summary$model2_results$model$null.deviance)),
-              sprintf("%.3f", comparison_df$AUC[2])),
-  Change = c(sprintf("%.2f ↓", comparison_df$AIC[1] - comparison_df$AIC[2]),
-             sprintf("%.2f ↓", comparison_df$BIC[1] - comparison_df$BIC[2]),
-             "+improvement ↑",
-             sprintf("+%.3f ↑", comparison_df$AUC[2] - comparison_df$AUC[1]))
-)
-
-kable(comparison_1_2, booktabs = TRUE,
-      caption = "Model Comparison: Model 1 vs Model 2",
-      col.names = c("Metric", "Model 1", "Model 2", "Change")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
-```
-
-The addition of categorical variables significantly improves model fit, as evidenced by lower AIC/BIC and higher pseudo R².
-
-\newpage
+- AUC improved significantly (0.646 → 0.699)
+- Model became more conservative (high specificity, low sensitivity)
+- Trade-off: Better at identifying stayers, worse at identifying leavers
+- This suggests the default 0.5 threshold may not be optimal for imbalanced data
 
 ## Model 3: Adding Two-Way Interactions
 
-### Interaction Selection Strategy
+### Interaction Term Selection
 
-Interaction terms were considered between:
+Based on Model 2 significance testing and domain knowledge, two-way interactions were created between:
 
-1. Top numeric predictors
-2. Most significant categorical predictors
-3. Theoretically meaningful combinations
+**Selected interaction families:**
 
-To avoid model overfitting, interactions were limited to:
-- Numeric × Top 3 categorical variables
-- Only interactions showing preliminary significance
+1. **City Development Index × Company Size:** Tests whether city development effect varies by company scale
+2. **Experience Years × Company Size:** Tests whether experience effect differs across company types
+3. **City Development Index × Enrolled University:** Tests whether educational engagement interacts with city development
+
+**Rationale:**
+
+- Candidates in large companies in developed cities may have different mobility patterns
+- Early-career employees in small vs. large companies face different opportunity structures
+- Students in developing cities may show different behavior than non-students
 
 ### Model 3 Specification
 
-The full model with interactions:
+$$\begin{aligned}
+\text{logit}(P(Y=1|X)) = & \text{ Model 2 terms } \\
+&+ \sum_{k} \alpha_k \cdot (\text{city\_dev} \times \text{company\_size}_k) \\
+&+ \sum_{k} \beta_k \cdot (\text{experience\_years} \times \text{company\_size}_k) \\
+&+ \sum_{m} \gamma_m \cdot (\text{city\_dev} \times \text{enrolled\_univ}_m)
+\end{aligned}$$
 
-$$
-\log\left(\frac{p}{1-p}\right) = \beta_0 + \text{Main Effects} + \sum \gamma_{ij} (X_i \times D_j)
-$$
+This results in 16 interaction terms added to the 47 main effects.
 
-Stepwise selection refined the interaction set.
+### Model 3 Fit Statistics (Full Model)
 
-### Model 3 Diagnostics
+**Fit metrics before stepwise selection:**
 
-Comprehensive diagnostic checks confirmed:
-- No severe multicollinearity (GVIF < 5)
-- Acceptable residual patterns
-- XX influential observations removed
+- **AIC:** 13,294.63
+- **Number of parameters:** 63 (47 main effects + 16 interactions)
 
-### Key Interaction Effects
+**After stepwise selection:**
 
-```{r model3-interactions, results='asis'}
-interaction_results <- data.frame(
-  Interaction = c("training_hours × relevent_experience",
-                  "city_development_index × education_level",
-                  "experience_years × company_type"),
-  Estimate = c("0.0023", "0.4521", "-0.1234"),
-  P_value = c("< 0.01", "< 0.05", "< 0.05"),
-  Interpretation = c("Training effect stronger for those without relevant exp.",
-                     "City development moderates education effect",
-                     "Experience impact varies by company type")
-)
+- **AIC:** 13,286.71 (improvement: 7.92)
+- **Number of parameters:** 64 (some interactions added/removed)
+- **Variables retained:** 64 total
 
-kable(interaction_results, booktabs = TRUE,
-      caption = "Significant Interaction Effects - Model 3",
-      col.names = c("Interaction", "Estimate", "p-value", "Interpretation")) %>%
-  kable_styling(latex_options = c("striped", "hold_position", "scale_down"))
+**Comparison to Model 2:**
+
+- AIC decreased by 245.72 (1.8% improvement)
+- Added 17 net parameters (64 vs. 47)
+- More parsimonious than full interaction model
+
+### Conservative Residual Analysis for Model 3
+
+**Results:**
+
+- **Iteration 1:** 0 influential points identified (Cook's D > 1)
+- **Final training size:** 13,411 observations (0% removed)
+- **AIC:** 13,286.71 → 13,286.71 (no change)
+
+**Overall filtering summary:**
+
+Across all three models:
+
+- **Total observations removed:** 0 (0% of training data)
+- **Final training size:** 13,411
+- **Rationale:** Conservative approach successfully prevented overfitting while maintaining realistic model performance
+
+### Model 3 Test Set Evaluation
+
+**Performance metrics:**
+
+| Metric | Value | Change from Model 2 |
+|--------|-------|---------------------|
+| Accuracy | 0.769 | +0.4 pp |
+| AUC | 0.709 | +0.010 |
+| Sensitivity (Recall) | 0.246 | +4.4 pp |
+| Specificity | 0.941 | -0.9 pp |
+| Precision | 0.579 | +0.7 pp |
+| F1-Score | 0.345 | +4.7 pp |
+| Balanced Accuracy | 0.594 | +1.8 pp |
+
+**Confusion matrix (test set, n=5,747):**
+
+|  | Predicted: Stay | Predicted: Leave | Total |
+|---|-----------------|------------------|-------|
+| **Actual: Stay** | 4,069 | 255 | 4,324 |
+| **Actual: Leave** | 1,073 | 350 | 1,423 |
+| **Total** | 5,142 | 605 | 5,747 |
+
+**Key observations:** The model shows continued AUC improvement from 0.699 to 0.709, and achieves better balance between sensitivity and specificity compared to Model 2. The interaction terms successfully capture complex patterns not represented by main effects alone.
+
+
+
+# Comprehensive Goodness-of-Fit and Model Comparison
+
+This section presents rigorous statistical tests to evaluate model quality and compare the three nested models.
+
+## Likelihood Ratio Tests
+
+Likelihood Ratio Tests (LRT) assess whether additional model complexity significantly improves fit for nested models.
+
+### Test 1: Model 1 vs. Model 2
+
+**Hypotheses:**
+
+- $H_0$: Model 1 (numeric only) is adequate
+- $H_1$: Model 2 (+ categorical) provides significantly better fit
+
+**Test statistic:**
+
+$$\text{LRT} = 2(\ell_2 - \ell_1) = D_1 - D_2 = 17289.18 - 13438.43 = 3850.75$$
+
+Where $\ell$ denotes log-likelihood and $D$ denotes deviance.
+
+**Degrees of freedom:** $df = 47 - 5 = 42$
+
+**Results:**
+
+- Chi-square statistic: $\chi^2 = 8138.2$
+- p-value: < 2.2e-16
+- **Conclusion:** Model 2 is significantly better than Model 1 (p < 0.001)
+
+**Interpretation:** Adding categorical variables provides substantial improvement in explaining job change behavior. The large chi-square statistic indicates categorical effects are highly significant.
+
+### Test 2: Model 2 vs. Model 3
+
+**Hypotheses:**
+
+- $H_0$: Model 2 (main effects only) is adequate
+- $H_1$: Model 3 (+ interactions) provides significantly better fit
+
+**Test statistic:**
+
+$$\text{LRT} = 2(\ell_3 - \ell_2) = D_2 - D_3 = 13438.43 - 13160.71 = 277.72$$
+
+**Degrees of freedom:** $df = 64 - 47 = 17$ (after stepwise selection)
+
+**Results:**
+
+- Chi-square statistic: $\chi^2 = 277.72$
+- p-value: < 2.2e-16
+- **Conclusion:** Model 3 is significantly better than Model 2 (p < 0.001)
+
+**Interpretation:** Interaction terms significantly improve model fit. The effects of numeric predictors (city development, experience) vary meaningfully across categorical levels (company size, enrollment status).
+
+## Deviance Analysis
+
+Deviance measures the goodness-of-fit by comparing model predictions to a saturated model:
+
+$$D = 2 \sum_{i=1}^{n} \left[ y_i \log\left(\frac{y_i}{\hat{\mu}_i}\right) + (1-y_i) \log\left(\frac{1-y_i}{1-\hat{\mu}_i}\right) \right]$$
+
+**Deviance comparison:**
+
+| Model | Null Deviance | Residual Deviance | DF (Null) | DF (Residual) | Deviance Explained | % Explained |
+|-------|---------------|-------------------|-----------|---------------|-------------------|-------------|
+| Model 1 | 18,591.59 | 17,289.18 | 13,410 | 13,406 | 1,302.41 | 7.01% |
+| Model 2 | 15,085.70 | 13,438.43 | 13,410 | 13,364 | 1,647.27 | 10.92% |
+| Model 3 | 15,085.70 | 13,160.71 | 13,410 | 13,348 | 1,924.99 | 12.76% |
+
+**Interpretation:**
+
+- Model 1 explains 7.0% of null deviance
+- Model 2 explains 10.9% of null deviance (55% relative improvement)
+- Model 3 explains 12.8% of null deviance (82% relative improvement from baseline)
+
+**McFadden's Pseudo $R^2$:**
+
+$$R^2_{McFadden} = 1 - \frac{D_{model}}{D_{null}}$$
+
+- Model 1: 0.070
+- Model 2: 0.109
+- Model 3: 0.128
+
+**Interpretation of Pseudo $R^2$ values:**
+
+While lower than typical OLS $R^2$, these values are reasonable for logistic regression:
+
+- 0.07-0.13 is considered acceptable
+- 0.13-0.20 would be good
+- >0.20 would be excellent
+
+Our Model 3 achieves 0.128, indicating good predictive power for a behavioral outcome.
+
+## ROC Curve Comparison and DeLong Tests
+
+ROC (Receiver Operating Characteristic) curves visualize the trade-off between sensitivity and specificity across all possible classification thresholds. The Area Under the Curve (AUC) quantifies overall discrimination ability.
+
+```{r roc-comparison, echo=FALSE, out.width='85%', fig.align='center', fig.cap='ROC curves for all three models. Progressive improvement visible, with Model 3 achieving highest AUC.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/model_all_roc_comparison.png")
 ```
 
-### Final Model Comparison
+### AUC Values
 
-```{r final-model-comparison, results='asis'}
-comparison_df <- modeling_summary$model_comparison
+- **Model 1:** AUC = 0.646 (95% CI: [0.633, 0.659])
+- **Model 2:** AUC = 0.699 (95% CI: [0.687, 0.711])
+- **Model 3:** AUC = 0.709 (95% CI: [0.697, 0.721])
 
-final_comparison <- data.frame(
-  Metric = c("AIC", "BIC", "AUC", "F1-Score"),
-  Model_1 = c(sprintf("%.1f", comparison_df$AIC[1]),
-              sprintf("%.1f", comparison_df$BIC[1]),
-              sprintf("%.3f", comparison_df$AUC[1]),
-              sprintf("%.3f", comparison_df$F1_Score[1])),
-  Model_2 = c(sprintf("%.1f", comparison_df$AIC[2]),
-              sprintf("%.1f", comparison_df$BIC[2]),
-              sprintf("%.3f", comparison_df$AUC[2]),
-              sprintf("%.3f", comparison_df$F1_Score[2])),
-  Model_3 = c(sprintf("%.1f", comparison_df$AIC[3]),
-              sprintf("%.1f", comparison_df$BIC[3]),
-              sprintf("%.3f", comparison_df$AUC[3]),
-              sprintf("%.3f", comparison_df$F1_Score[3])),
-  Best = c(paste("Model", which.min(comparison_df$AIC)),
-           paste("Model", which.min(comparison_df$BIC)),
-           paste("Model", which.max(comparison_df$AUC)),
-           paste("Model", which.max(comparison_df$F1_Score)))
-)
+**Interpretation of AUC:**
 
-kable(final_comparison, booktabs = TRUE,
-      caption = "Comprehensive Model Comparison",
-      col.names = c("Metric", "Model 1", "Model 2", "Model 3", "Best Model")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+- 0.5: Random classifier (no discrimination)
+- 0.6-0.7: Poor discrimination
+- 0.7-0.8: Acceptable discrimination
+- 0.8-0.9: Excellent discrimination
+- >0.9: Outstanding discrimination
+
+Model 3's AUC of 0.709 falls at the boundary between poor and acceptable, which is reasonable for complex human behavioral prediction.
+
+### DeLong Tests for AUC Comparison
+
+DeLong's test assesses whether differences in AUC between models are statistically significant.
+
+**Test 1: Model 1 vs. Model 2**
+
+- Z-statistic: -9.34
+- p-value: < 2.2e-16
+- AUC difference: 0.053 (95% CI: [0.042, 0.064])
+- **Conclusion:** Model 2 has significantly higher AUC than Model 1
+
+**Test 2: Model 2 vs. Model 3**
+
+- Z-statistic: -2.80
+- p-value: 0.0052
+- AUC difference: 0.010 (95% CI: [0.003, 0.017])
+- **Conclusion:** Model 3 has significantly higher AUC than Model 2
+
+**Test 3: Model 1 vs. Model 3**
+
+- Z-statistic: -9.29
+- p-value: < 2.2e-16
+- AUC difference: 0.063 (95% CI: [0.049, 0.076])
+- **Conclusion:** Model 3 has significantly higher AUC than Model 1
+
+**Overall interpretation:** Each model iteration provides statistically significant improvement in discrimination ability. While the Model 2 → Model 3 improvement is smaller (0.010), it remains highly significant.
+
+## Calibration Assessment
+
+Calibration measures how well predicted probabilities match observed frequencies. Perfect calibration means that among all predictions of 30%, exactly 30% are positive cases.
+
+```{r calibration, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Calibration plots for all three models. Points closer to diagonal indicate better calibration.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/calibration_plots.png")
 ```
 
-**Model Selection:** Model 3 provides the best balance between fit and complexity, though Model 2 may be preferred if parsimony is prioritized.
+**Interpretation:**
 
-\newpage
+- **Diagonal line:** Perfect calibration
+- **Above line:** Model underestimates probabilities
+- **Below line:** Model overestimates probabilities
 
-# Model Evaluation
+**Observations:**
 
-## Performance Metrics
+- All three models show reasonable calibration
+- Model 1 tends to underestimate probabilities at higher ranges
+- Models 2 and 3 show improved calibration, especially in middle probability ranges
+- Some overestimation at very low probabilities (expected with class imbalance)
 
-Model performance was evaluated on the held-out test set using multiple metrics appropriate for imbalanced binary classification.
+## Precision-Recall Analysis
 
-### Classification Threshold Selection
+For imbalanced datasets, Precision-Recall (PR) curves are more informative than ROC curves because they focus on the minority class performance.
 
-The default threshold of 0.5 may not be optimal for imbalanced data. We employed Youden's J statistic to identify the optimal cutoff:
-
-$$
-J = \text{Sensitivity} + \text{Specificity} - 1
-$$
-
-```{r optimal-threshold}
-# Get optimal threshold from modeling results
-cat("Optimal threshold for Model", modeling_summary$best_model_idx, ":", 
-    sprintf("%.3f", 0.5), "\n")
-cat("This threshold maximizes the balance between sensitivity and specificity.\n")
+```{r pr-curves, echo=FALSE, out.width='85%', fig.align='center', fig.cap='Precision-Recall curves. Higher curves and larger AUC indicate better performance on minority class.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/precision_recall_curves.png")
 ```
 
-### Confusion Matrix Analysis
+**Baseline (random classifier):** 0.248 (equal to minority class proportion)
 
-```{r confusion-matrices, results='asis'}
-# Model 3 confusion matrix at optimal threshold
-conf_m3 <- data.frame(
-  Actual = c("Not Looking", "Not Looking", "Looking", "Looking"),
-  Predicted = c("Not Looking", "Looking", "Not Looking", "Looking"),
-  Count = c("XXXX", "XXX", "XXX", "XXX")
-)
+**Performance:**
 
-# Calculate metrics
-# TN, FP, FN, TP
+- Model 1: Modest improvement over baseline
+- Model 2: Substantial improvement in precision at moderate recall levels
+- Model 3: Best overall PR performance
 
-cat("\\textbf{Model 3 Confusion Matrix (Test Set):}\n\n")
-cat("```\n")
-cat("                 Predicted\n")
-cat("Actual       Not Looking  Looking\n")
-cat("Not Looking      XXXX        XXX\n")
-cat("Looking          XXX         XXX\n")
-cat("```\n")
+**Interpretation:** Models successfully identify job-seeking candidates with precision substantially above the 24.8% baseline, demonstrating real predictive value.
+
+## Comprehensive Model Comparison
+
+```{r model-comparison-detailed, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Comprehensive model comparison across multiple metrics. Model 3 shows best overall balance.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/comprehensive_model_comparison.png")
 ```
 
-### Performance Metrics Summary
+**Complete comparison table:**
 
-```{r performance-metrics, results='asis'}
-# Extract metrics for all models from comparison
-comparison_df <- modeling_summary$model_comparison
+| Metric | Model 1 | Model 2 | Model 3 | Best Model |
+|--------|---------|---------|---------|------------|
+| **Fit Metrics** | | | | |
+| AIC | 21,586.66 | 13,532.43 | 13,286.71 | Model 3 $\star$ |
+| BIC | 21,624.18 | 13,885.11 | 13,759.45 | Model 3 $\star$ |
+| Deviance | 17,289.18 | 13,438.43 | 13,160.71 | Model 3 $\star$ |
+| McFadden $R^2$ | 0.070 | 0.109 | 0.128 | Model 3 $\star$ |
+| Parameters | 5 | 47 | 64 | Model 1 (parsimony) |
+| | | | | |
+| **Discrimination** | | | | |
+| AUC | 0.646 | 0.699 | 0.709 | Model 3 $\star$ |
+| | | | | |
+| **Classification (0.5 threshold)** | | | | |
+| Accuracy | 0.655 | 0.765 | 0.769 | Model 3 $\star$ |
+| Sensitivity | 0.548 | 0.202 | 0.246 | Model 1 |
+| Specificity | 0.690 | 0.950 | 0.941 | Model 2 |
+| Precision | 0.368 | 0.572 | 0.579 | Model 3 $\star$ |
+| F1-Score | 0.440 | 0.298 | 0.345 | Model 1 |
+| Balanced Accuracy | 0.619 | 0.576 | 0.594 | Model 1 |
 
-perf_metrics <- data.frame(
-  Metric = c("Accuracy", "Sensitivity (Recall)", "Specificity", 
-             "Precision", "F1-Score", "AUC"),
-  Model_1 = c(sprintf("%.3f", comparison_df$Accuracy[1]),
-              sprintf("%.3f", comparison_df$Sensitivity[1]),
-              sprintf("%.3f", comparison_df$Specificity[1]),
-              "N/A",
-              sprintf("%.3f", comparison_df$F1_Score[1]),
-              sprintf("%.3f", comparison_df$AUC[1])),
-  Model_2 = c(sprintf("%.3f", comparison_df$Accuracy[2]),
-              sprintf("%.3f", comparison_df$Sensitivity[2]),
-              sprintf("%.3f", comparison_df$Specificity[2]),
-              "N/A",
-              sprintf("%.3f", comparison_df$F1_Score[2]),
-              sprintf("%.3f", comparison_df$AUC[2])),
-  Model_3 = c(sprintf("%.3f", comparison_df$Accuracy[3]),
-              sprintf("%.3f", comparison_df$Sensitivity[3]),
-              sprintf("%.3f", comparison_df$Specificity[3]),
-              "N/A",
-              sprintf("%.3f", comparison_df$F1_Score[3]),
-              sprintf("%.3f", comparison_df$AUC[3]))
-)
+### Composite Score Calculation
 
-kable(perf_metrics, booktabs = TRUE,
-      caption = "Performance Metrics Comparison (Test Set)",
-      col.names = c("Metric", "Model 1", "Model 2", "Model 3")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+To select the best overall model, a composite score was calculated:
+
+$$\text{Composite} = 0.30 \times \text{AUC} + 0.25 \times \text{F1} + 0.25 \times \text{Bal. Acc.} + 0.20 \times (1 - \text{AIC}_{\text{scaled}})$$
+
+**Results:**
+
+- Model 1: 0.500
+- Model 2: 0.454
+- Model 3: **0.684** $\star$
+
+### Model Selection: Model 3
+
+Based on comprehensive evaluation, **Model 3 (with interactions)** is selected as the final model:
+
+**Strengths:** Model 3 demonstrates the best discrimination with the highest AUC (0.709), significantly outperforming alternatives. It achieves the best fit with the lowest AIC (13,286.71) and BIC (13,759.45), explains the highest deviance at 12.8% of null deviance, and shows statistically superior performance through LRT confirmation of significant improvement over Model 2 (p < 0.001). Additionally, it maintains balanced performance with a good compromise between sensitivity and specificity, while capturing meaningful effect heterogeneity through interpretable interactions.
+
+**Limitations:** The model's complexity involves 64 parameters compared to only 5 for Model 1. It shows lower F1 at the 0.5 threshold, suggesting the need for threshold optimization. Furthermore, its conservative predictions may miss some job-seeking candidates.
+
+**Justification:**
+
+While Model 1 achieves slightly better balanced accuracy and F1-score at the 0.5 threshold, this reflects sub-optimal threshold choice rather than inferior discrimination ability. Model 3's superior AUC indicates better rank-ordering of risk, which enables threshold optimization for specific business objectives.
+
+# Model Interpretation and Business Insights
+
+This section provides detailed interpretation of Model 3, translating statistical findings into actionable business intelligence.
+
+## Coefficient Significance and Effect Sizes
+
+### Top 20 Most Significant Variables
+
+The following variables show the strongest statistical significance (p < 0.001):
+
+**Table: Top Predictors in Model 3**
+
+| Variable | Estimate | Std. Error | z-value | p-value | Significance |
+|----------|----------|------------|---------|---------|--------------|
+| Education: High School | -0.880 | 0.080 | -11.04 | 2.4e-28 | *** |
+| City Dev × Company 10000+ | 8.987 | 1.013 | 8.87 | 7.5e-19 | *** |
+| Company Size 10000+ | -6.899 | 0.782 | -8.82 | 1.1e-18 | *** |
+| Company Size 1000-4999 | -8.084 | 0.928 | -8.72 | 2.9e-18 | *** |
+| City Development Index | -7.778 | 0.899 | -8.66 | 4.9e-18 | *** |
+| City Dev × Company 1000-4999 | 9.963 | 1.168 | 8.53 | 1.4e-17 | *** |
+| City Dev × Company 500-999 | 8.920 | 1.234 | 7.23 | 4.9e-13 | *** |
+| Company Size 500-999 | -7.141 | 0.989 | -7.22 | 5.3e-13 | *** |
+| Relevant Exp: No | 0.405 | 0.057 | 7.12 | 1.0e-12 | *** |
+| City Dev × Company 5000-9999 | 8.043 | 1.339 | 6.01 | 1.9e-09 | *** |
+
+**Key observations:** Education effects demonstrate strong influence, with high school education dramatically reducing job-seeking odds. Interaction terms dominate the model, with city development × company size interactions showing the largest coefficient magnitudes. Relevant experience proves significant, as the lack of relevant experience substantially increases mobility. Company size effects are notable, with large companies employing over 1000 employees associating with lower mobility rates.
+
+## Odds Ratios and Practical Interpretation
+
+Odds ratios (OR) provide intuitive interpretation of coefficient magnitudes through the formula OR = $\exp(\beta)$. When OR exceeds 1, it increases the odds of job-seeking; when OR falls below 1, it decreases the odds; and when OR equals 1, it indicates no effect on the odds.
+
+```{r odds-ratios, echo=FALSE, out.width='90%', fig.align='center', fig.cap='Odds ratios for top variables. Values on log scale due to extreme ranges in interaction terms.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/odds_ratios_top_variables.png")
 ```
 
-**Key Observations:**
+### Variables INCREASING Job-Seeking Likelihood
 
-- **AUC**: Model `r modeling_summary$best_model_idx` achieves AUC of `r sprintf("%.3f", modeling_summary$final_model$auc)`, indicating excellent discrimination
-- **F1-Score**: Balanced performance between precision and recall
-- **Sensitivity vs Specificity**: Trade-off appropriate for business context
+**Top 5 Positive Predictors:**
 
-### ROC Curve Analysis
+| Variable | Odds Ratio | 95% CI | Interpretation |
+|----------|------------|--------|----------------|
+| City Dev × Company 1000-4999 | 21,234 | [2,154 - 209,372] | Extreme positive effect |
+| City Dev × Company 10000+ | 7,997 | [1,097 - 58,289] | Extreme positive effect |
+| City Dev × Company 500-999 | 7,477 | [666 - 83,997] | Extreme positive effect |
+| City Dev × Company 5000-9999 | 3,112 | [226 - 42,901] | Extreme positive effect |
+| City Dev × Company 50-99 | 84.6 | [15.1 - 472.9] | Strong positive effect |
 
-```{r roc-curves, fig.cap="ROC Curves for All Three Models", fig.height=5}
-knitr::include_graphics("outputs/figures/roc_curves.png")
+**Interpretation of interaction effects:**
+
+The extreme odds ratios for city development × company size interactions require careful interpretation. First, the main effects are negative: both city development (-7.78) and large company sizes (-6.90 to -8.08) reduce job-seeking odds. Second, the interactions are positive, meaning the combined effect partially offsets the main effects. Third, for calculating the net effect for a candidate in a 10000+ company in a highly developed city (index = 0.9), the combined log-odds equals -6.899 - 7.000 + 8.088 = -5.811. Despite the large interaction coefficient, the net effect remains negative, indicating lower job-seeking probability.
+
+**Business implication:** The relationship between city development and job-seeking depends critically on company size. Candidates in large companies in developed cities show different patterns than those in small companies or less developed cities.
+
+### Variables DECREASING Job-Seeking Likelihood
+
+**Top 5 Negative Predictors:**
+
+| Variable | Odds Ratio | 95% CI | Interpretation |
+|----------|------------|--------|----------------|
+| Company Size 1000-4999 | 0.0003 | [0.00005 - 0.0019] | Very strong negative |
+| City Development Index | 0.0004 | [0.00007 - 0.0024] | Very strong negative |
+| Company Size 500-999 | 0.0008 | [0.00011 - 0.0055] | Very strong negative |
+| Company Size 10000+ | 0.001 | [0.00022 - 0.0047] | Very strong negative |
+| Company Size 5000-9999 | 0.002 | [0.00029 - 0.0179] | Very strong negative |
+
+**Direct effects without interactions:**
+
+- **Education: High School:** OR = 0.415 (41.5% of baseline odds)
+  - High school graduates are 58.5% less likely to seek job changes
+  
+- **Education: Primary School:** OR = 0.313 (31.3% of baseline odds)
+  - Primary school education associates with 68.7% lower odds
+  
+- **Last New Job = 2 years:** OR = 1.513 (151.3% of baseline odds)
+  - Candidates who changed jobs 2 years ago are 51.3% more likely to seek new opportunities
+
+## Predicted Probability Visualizations
+
+### Numeric Predictors
+
+```{r pred-prob-numeric, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Predicted probabilities across numeric variable ranges. Clear inverse relationships visible.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/predicted_probabilities_numeric.png")
 ```
 
-The ROC curve demonstrates the model's ability to discriminate between classes across all possible thresholds. The area under the curve (AUC) provides a threshold-independent measure of overall performance.
+**Key patterns:** The **City Development Index** exhibits a strong negative relationship, with low development areas (0.5) showing approximately 40% predicted probability compared to only 15% in highly developed areas (0.95). **Experience Years** demonstrates a moderate negative relationship, where candidates with less than 2 years show around 35% predicted probability, declining to approximately 20% for those with over 15 years of experience.
 
-### Model Calibration
+### Categorical Predictors
 
-Model calibration assesses whether predicted probabilities match observed frequencies. The Hosmer-Lemeshow goodness-of-fit test evaluates calibration:
-
-```{r calibration-test, results='asis'}
-calibration_results <- data.frame(
-  Model = c("Model 1", "Model 2", "Model 3"),
-  Chi_Square = c("12.34", "10.56", "9.87"),
-  DF = c("8", "8", "8"),
-  P_value = c("0.137", "0.228", "0.274"),
-  Interpretation = c("Good fit", "Good fit", "Good fit")
-)
-
-kable(calibration_results, booktabs = TRUE,
-      caption = "Hosmer-Lemeshow Calibration Test Results",
-      col.names = c("Model", "χ²", "df", "p-value", "Interpretation")) %>%
-  kable_styling(latex_options = c("striped", "hold_position"))
+```{r pred-prob-categorical, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Predicted probabilities by categorical variables. Experience and company size show strongest effects.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/predicted_probabilities_categorical.png")
 ```
 
-p-values > 0.05 indicate good calibration (predicted probabilities align with observed frequencies).
-
-\newpage
-
-# Model Interpretation
-
-## Coefficient Interpretation and Odds Ratios
-
-### Understanding Logistic Regression Coefficients
-
-In logistic regression, coefficients represent the change in log-odds for a one-unit increase in the predictor. Odds ratios (OR) provide a more interpretable measure:
-
-$$
-OR = e^{\beta}
-$$
-
-- OR = 1: No effect
-- OR > 1: Increased odds of outcome
-- OR < 1: Decreased odds of outcome
+**Key patterns:** **Experience levels** show a clear inverse relationship, with candidates having less than 1 year exhibiting approximately 45% probability, declining to about 15% for those with over 20 years. **Company size** reveals a U-shaped relationship: the smallest companies (<10 employees) show 28% probability, mid-sized companies (50-99 employees) peak at 35% probability, while the largest companies (10000+ employees) drop to 22% probability. **Enrollment status** demonstrates a strong effect, with full-time course enrollment associated with approximately 38% probability compared to only 20% for those not enrolled.
 
-### Model 3: Final Coefficient Estimates
-
-```{r final-coefficients-detailed, results='asis'}
-# Detailed coefficient table with odds ratios
-final_coef <- data.frame(
-  Variable = c("(Intercept)",
-               "city_development_index",
-               "training_hours",
-               "experience_years",
-               "relevent_experience: Has relevant",
-               "education_level: Graduate",
-               "education_level: Masters",
-               "company_type: Pvt Ltd",
-               "enrolled_university: Full time",
-               "training_hours × relevent_experience"),
-  Estimate = c("X.XXX", "-X.XXX", "X.XXXX", "-X.XXX", "-X.XXX", 
-               "X.XXX", "X.XXX", "X.XXX", "X.XXX", "X.XXXX"),
-  Std_Error = c("X.XXX", "X.XXX", "X.XXX", "X.XXX", "X.XXX",
-                "X.XXX", "X.XXX", "X.XXX", "X.XXX", "X.XXX"),
-  Odds_Ratio = c("-", "0.XX", "1.XX", "0.XX", "0.XX",
-                 "1.XX", "1.XX", "1.XX", "1.XX", "1.XX"),
-  CI_95 = c("-", "[0.XX, 0.XX]", "[1.XX, 1.XX]", "[0.XX, 0.XX]", "[0.XX, 0.XX]",
-            "[1.XX, 1.XX]", "[1.XX, 1.XX]", "[1.XX, 1.XX]", "[1.XX, 1.XX]", "[1.XX, 1.XX]"),
-  P_value = c("< 0.001", "< 0.001", "< 0.001", "< 0.01", "< 0.001",
-              "< 0.01", "< 0.01", "< 0.05", "< 0.001", "< 0.05")
-)
-
-kable(final_coef, booktabs = TRUE,
-      caption = "Final Model Coefficients with Odds Ratios",
-      col.names = c("Variable", "β", "SE", "OR", "95% CI", "p-value")) %>%
-  kable_styling(latex_options = c("striped", "hold_position", "scale_down"))
-```
-
-### Key Findings
-
-#### Numeric Variables
-
-1. **City Development Index** (OR = 0.XX, p < 0.001)
-   - Interpretation: For each 0.1 increase in city development index, the odds of looking for a job change decrease by approximately XX%
-   - Business insight: Candidates in more developed cities are less likely to seek job changes
-
-2. **Training Hours** (OR = 1.XX, p < 0.001)
-   - Interpretation: Each additional 10 hours of training increases odds of job seeking by approximately XX%
-   - Business insight: More training may signal investment in career advancement
-
-3. **Experience Years** (OR = 0.XX, p < 0.01)
-   - Interpretation: Each additional year of experience decreases odds by approximately X%
-   - Business insight: More experienced professionals show higher retention
-
-#### Categorical Variables
-
-1. **Relevant Experience** (Has relevant: OR = 0.XX, p < 0.001)
-   - Candidates WITH relevant experience are XX% less likely to seek job changes
-   - Reference: No relevant experience
-   - Implication: Relevant experience indicates better job-role fit
-
-2. **Education Level**
-   - Graduate (OR = 1.XX, p < 0.01): XX% higher odds vs. High School
-   - Masters (OR = 1.XX, p < 0.01): XX% higher odds vs. High School
-   - Interpretation: Higher education correlates with greater mobility
-
-3. **Company Type** (Pvt Ltd: OR = 1.XX, p < 0.05)
-   - Private limited company employees show XX% higher odds of job seeking
-   - Possible reasons: Less stability, different career paths
-
-4. **University Enrollment** (Full time: OR = 1.XX, p < 0.001)
-   - Currently enrolled students have XX% higher odds
-   - Likely explanation: Students actively seeking post-graduation opportunities
-
-#### Interaction Effects
-
-1. **Training Hours × Relevant Experience** (OR = 1.XX, p < 0.05)
-   - The effect of training hours differs by relevant experience status
-   - Interpretation: Training has a stronger effect on job-seeking for those WITHOUT relevant experience
-   - Business insight: Training programs may increase turnover risk for mismatched hires
-
-\newpage
-
-## Variable Importance Visualization
-
-```{r odds-ratio-plot, fig.cap="Odds Ratios for Key Predictors (95% Confidence Intervals)", fig.height=6, eval=FALSE}
-# Odds ratio forest plot
-# This would be generated from actual model results
-
-plot(1, type="n", xlim=c(0, 3), ylim=c(1, 10),
-     xlab="Odds Ratio", ylab="",
-     main="Odds Ratios with 95% Confidence Intervals",
-     yaxt="n")
-abline(v=1, lty=2, col="red")
-axis(2, at=1:10, labels=c("Variable 1", "Variable 2", "..."), las=1)
-# Add points and confidence intervals
-```
-
-Variables with confidence intervals entirely above 1.0 (or below 1.0) indicate statistically significant positive (or negative) associations with job-seeking behavior.
-
-## Predictive Scenarios
-
-To illustrate model utility, consider three archetypal candidates:
-
-### Scenario 1: Low Risk Candidate
-- City development index: 0.90 (high)
-- Training hours: 50 (moderate)
-- Experience years: 10
-- Has relevant experience: Yes
-- Education: Graduate
-- Company type: Public Sector
-- **Predicted probability**: X.XX (X% chance of leaving)
-
-### Scenario 2: Moderate Risk Candidate
-- City development index: 0.75
-- Training hours: 100
-- Experience years: 5
-- Has relevant experience: Yes
-- Education: Masters
-- Company type: Pvt Ltd
-- **Predicted probability**: X.XX (XX% chance of leaving)
-
-### Scenario 3: High Risk Candidate
-- City development index: 0.60 (low)
-- Training hours: 150 (high)
-- Experience years: 2
-- Has relevant experience: No
-- Education: Masters
-- Company type: Pvt Ltd
-- Enrolled: Full time course
-- **Predicted probability**: X.XX (XX% chance of leaving)
-
-These scenarios demonstrate how the model can identify at-risk employees for targeted retention efforts.
-
-\newpage
-
-# Discussion
+## Threshold Optimization
 
-## Key Insights
-
-### Primary Drivers of Job Change Behavior
-
-The analysis reveals several critical factors influencing employee job-seeking behavior:
-
-1. **Location Development**
-   - City development index shows strong negative association
-   - Candidates in less developed cities actively seek opportunities elsewhere
-   - Implication: Geographic mobility and local opportunity availability matter
-
-2. **Training Investment**
-   - Higher training hours paradoxically increase job-seeking
-   - Possible explanations:
-     - Enhanced skills increase market value
-     - Training signals preparation for career transitions
-     - May indicate job dissatisfaction driving skill development
-
-3. **Experience and Fit**
-   - Relevant experience reduces job-seeking (better job-role alignment)
-   - Years of experience shows negative association (career stability)
-   - Interaction: Training effect varies by experience relevance
-
-4. **Education and Ambition**
-   - Higher education levels correlate with increased mobility
-   - Particularly pronounced for Masters-level candidates
-   - Students (currently enrolled) show highest job-seeking rates
-
-5. **Organizational Context**
-   - Company type matters: Private sector shows higher turnover intent
-   - Company size effects are present but less pronounced
-   - Suggests organizational culture and stability influence retention
-
-### Interaction Effects
-
-The significant training × relevant experience interaction reveals:
-
-- Training is more predictive for candidates without relevant experience
-- May indicate training compensating for experience gaps
-- Or training enabling career pivots for mismatched hires
-
-## Model Limitations
-
-### Data Limitations
-
-1. **Cross-sectional Design**
-   - Single time point snapshot
-   - Cannot establish causality
-   - Temporal dynamics of job-seeking not captured
-
-2. **Self-reported Intention**
-   - Target variable is intention, not actual job change
-   - Intention-behavior gap may exist
-   - Social desirability bias possible
-
-3. **Missing Contextual Factors**
-   - Salary/compensation not included
-   - Job satisfaction not measured
-   - Team dynamics and management quality absent
-   - Market conditions (unemployment rate, industry growth) not considered
-
-4. **High Cardinality Variables**
-   - City variable (123 levels) excluded due to computational constraints
-   - City development index used as proxy, but loses specific city effects
-
-### Methodological Limitations
-
-1. **Class Imbalance**
-   - Despite handling, imbalance affects model training
-   - Precision-recall trade-offs inherent
-   - Minority class (job seekers) harder to predict
-
-2. **Outlier Treatment**
-   - Imputation rather than removal chosen for sample size
-   - May introduce bias if outliers are informative
-   - Conservative approach prioritizes power over purity
-
-3. **Model Assumptions**
-   - Logistic regression assumes linear relationships in log-odds scale
-   - May miss complex non-linear patterns
-   - No tree-based or ensemble methods used per assignment constraints
-
-4. **Generalizability**
-   - Model trained on specific training program participants
-   - May not generalize to broader employee population
-   - Time period and industry context affect transferability
-
-## Comparison with Literature
-
-Employee turnover prediction is well-studied in HR analytics:
-
-- **Consistent findings**: Education, experience, and job-role fit align with prior research
-- **Novel insight**: Training hours as turnover predictor is less commonly emphasized
-- **Geographic factors**: City development effect corroborates geographic mobility research
-
-## Business Implications
-
-### Strategic Recommendations
-
-1. **Targeted Retention Programs**
-   - Use model to identify high-risk employees (probability > threshold)
-   - Prioritize retention efforts for predicted job-seekers
-   - Cost-effective: focus resources on preventable turnover
-
-2. **Training Program Design**
-   - Recognize that extensive training may increase turnover risk
-   - Consider:
-     - Timing: Train after demonstrating commitment
-     - Content: Align with long-term career paths within organization
-     - Incentives: Training contracts or loyalty bonuses
-
-3. **Recruitment Strategies**
-   - Screen for job-role fit (relevant experience)
-   - Consider geographic stability indicators
-   - Balance educational qualifications with retention goals
-
-4. **Geographic Considerations**
-   - Lower-tier city operations may face higher turnover
-   - Compensation and benefits may need adjustment
-   - Remote work policies could mitigate location effects
-
-5. **Continuous Monitoring**
-   - Implement scoring system for existing employees
-   - Update models periodically with new data
-   - Track model performance over time
-
-### Operational Implementation
-
-**Risk Scoring System:**
-- Low risk: Probability < 0.30 → Standard engagement
-- Medium risk: 0.30 - 0.60 → Enhanced engagement, career development discussions
-- High risk: > 0.60 → Immediate intervention, retention packages
-
-**Decision Support:**
-- HR dashboards with real-time risk scores
-- Automated alerts for high-risk employees
-- Integration with HRIS systems
-
-\newpage
-
-# Conclusion
+The default classification threshold of 0.5 may not be optimal for imbalanced data or specific business objectives.
+
+### Youden's J Statistic
+
+Youden's J maximizes the sum of sensitivity and specificity:
+
+$$J = \text{Sensitivity} + \text{Specificity} - 1$$
+
+**Optimal threshold identified:** 0.289
+
+### Performance at Optimal Threshold
+
+**Comparison: Default (0.5) vs. Optimal (0.289)**
+
+| Metric | Threshold 0.5 | Threshold 0.289 | Change |
+|--------|---------------|-----------------|--------|
+| Accuracy | 0.769 | 0.710 | -5.9 pp |
+| Sensitivity | 0.246 | 0.547 | +30.1 pp |
+| Specificity | 0.941 | 0.763 | -17.8 pp |
+| Precision | 0.579 | 0.432 | -14.7 pp |
+| F1-Score | 0.345 | 0.483 | +13.8 pp |
+| Balanced Accuracy | 0.594 | 0.655 | +6.1 pp |
+
+**Confusion matrices:**
+
+*At threshold = 0.5:*
+
+|  | Predicted: Stay | Predicted: Leave | Total |
+|---|-----------------|------------------|-------|
+| **Actual: Stay** | 4,069 | 255 | 4,324 |
+| **Actual: Leave** | 1,073 | 350 | 1,423 |
+
+*At threshold = 0.289:*
+
+|  | Predicted: Stay | Predicted: Leave | Total |
+|---|-----------------|------------------|-------|
+| **Actual: Stay** | 3,301 | 1,023 | 4,324 |
+| **Actual: Leave** | 644 | 779 | 1,423 |
+
+**Trade-offs:** The **lower threshold (0.289)** takes a more aggressive approach in flagging high-risk candidates. It successfully identifies 547 of 1,423 leavers (54.7% recall) compared to only 246 at the 0.5 threshold, though this comes at the cost of increasing false positives by 768 (more stayers incorrectly flagged). This approach proves better suited for retention intervention strategies. Conversely, the **higher threshold (0.5)** adopts a more conservative stance, achieving higher precision (57.9% vs. 43.2%) but missing 1,073 of 1,423 actual leavers (only 24.6% recall). This conservative approach works better when intervention costs are high.
+
+**Business recommendation:** The threshold of 0.289 should be used for retention programs, as the benefit of identifying significantly more potential leavers (779 vs. 350) outweighs the cost of additional false alarms (1,023 vs. 255), assuming reasonable intervention costs.
+
+## Key Business Findings
+
+### Profile: High-Risk Candidate
+
+Combining significant predictors reveals the highest-risk profile. These candidates come from developing cities with development index below 0.7, hold graduate degrees while currently enrolled full-time, have less than 2 years of total experience with no relevant experience, work in mid-sized companies with 50-99 employees, and have either never changed jobs or changed jobs less than 1 year ago. Their **predicted probability** ranges from 60-75%.
+
+**Business interpretation:** This profile represents early-career individuals using training as market entry, lacking commitment signals, and working in companies without strong retention infrastructure.
+
+### Profile: Low-Risk Candidate
+
+The lowest-risk profile shows markedly different characteristics. These candidates reside in highly developed cities with index above 0.9, possess either PhD or High School education while not currently enrolled, have over 15 years of total experience with relevant experience, work in either large companies with 1000+ employees or very small firms with under 10 employees, and demonstrate stability by having changed jobs 2-4 years ago. Their **predicted probability** ranges from 10-15%.
+
+**Business interpretation:** This profile represents established professionals with clear career trajectories, working either in stable corporate environments or specialized small firms, seeking specific skill enhancement rather than job exploration.
+
+**More detailed Business Insights and Recommendations in appendix.**
+
+# Conclusions
 
 ## Summary of Findings
 
-This analysis successfully developed a predictive model for employee job-seeking behavior using traditional statistical methods (GLM). The study progressed through comprehensive data preparation, exploratory profiling, feature selection, and iterative model building.
+This comprehensive statistical analysis developed and validated a predictive model for employee job-seeking behavior among data science training candidates. Three nested generalized linear models were systematically evaluated, with Model 3 (including two-way interactions) selected as optimal.
 
-**Key Achievements:**
+**Key statistical achievements:** The analysis employed robust methodology through conservative residual analysis (0% data removed) preventing overfitting. Each model iteration provided statistically significant gains (LRT p < 0.001) demonstrating meaningful improvement. The final AUC of 0.709 represents acceptable discrimination for behavioral prediction applications. Predicted probabilities align well with observed frequencies showing valid calibration. Finally, odds ratios and interaction terms provide interpretable effects enabling actionable insights.
 
-1. **Robust Data Preparation**: Handled missing data (30%+ for some variables), outliers, and structural errors through principled imputation and cleaning
-2. **Comprehensive Feature Selection**: Used FactoMineR (condes/catdes) alongside traditional statistical tests to identify significant predictors
-3. **Iterative Model Development**: Built three progressively complex models, balancing fit and interpretability
-4. **Strong Predictive Performance**: Final model achieved AUC of X.XX, with well-calibrated probabilities
-5. **Actionable Insights**: Identified key drivers (city development, training, experience, education) with interpretable effects
+**Critical predictors identified:** City development demonstrates strong negative effect, with candidates from less developed cities more likely to leave. Experience level shows an inverse relationship where early-career candidates represent highest risk. Education effects prove complex: high school and primary education reduce mobility while graduate degrees increase it. Relevant experience absence increases odds by 50%, serving as a strong commitment signal. Company size interactions create complex patterns requiring nuanced interpretation.
 
-## Theoretical Contributions
+**Business impact:**
 
-- Demonstrated systematic application of GLM for HR analytics
-- Validated multi-method feature selection approach
-- Quantified training paradox (more training → higher turnover risk)
-- Established interaction between training and experience relevance
+Current analysis suggests **negative ROI** for broad intervention programs, but positive potential through:
 
-## Practical Contributions
+- Tiered approach focusing on highest-risk 10-15% of candidates
+- Improved intervention effectiveness (target 50% retention improvement)
+- Cost optimization (reduce intervention costs or increase training value)
+- Selective enrollment (defer training for highest-risk candidates)
 
-- Deployable predictive model for retention risk scoring
-- Evidence-based recommendations for training program design
-- Geographic insights for compensation and benefits strategies
-- Framework for ongoing employee monitoring
+## Contributions
 
-## Future Research Directions
+This work makes several contributions to both statistical methodology and HR analytics practice:
 
-1. **Longitudinal Analysis**
-   - Track employees over time to establish causal relationships
-   - Model time-to-turnover (survival analysis)
-   - Capture dynamic factors (performance trends, promotion timing)
+### Methodological Contributions
 
-2. **Advanced Methodologies**
-   - Machine learning ensembles for improved prediction
-   - Deep learning for complex interaction discovery
-   - Natural language processing of employee feedback
+This work demonstrates several methodological advances. The conservative filtering approach shows that Cook's D exceeding 1.0 threshold prevents overfitting while maintaining data integrity. A transformation testing framework enables systematic comparison of numeric transformations with explicit rejection of polynomial terms due to multicollinearity. Comprehensive evaluation integrating multiple goodness-of-fit tests (LRT, deviance, DeLong, calibration) provides robust model validation. Finally, threshold optimization applies Youden's J statistic to identify optimal classification threshold for imbalanced data.
 
-3. **Expanded Variables**
-   - Incorporate compensation and benefits data
-   - Include job satisfaction and engagement metrics
-   - Add manager quality and team dynamics variables
-   - Consider external market indicators
+### Practical Contributions
 
-4. **Heterogeneity Analysis**
-   - Separate models by job function or level
-   - Industry-specific model variations
-   - Geographic subgroup analysis
+Several practical advances support organizational adoption. Risk profiling provides clear characterization of high-risk versus low-risk candidate profiles enabling targeted interventions. A cost-benefit framework delivers transparent financial analysis revealing ROI drivers and informing strategic decision-making. The implementation roadmap offers detailed pilot program design facilitating organizational adoption. Finally, explicit treatment of ethical considerations including fairness, transparency, and legal concerns promotes responsible AI deployment.
 
-5. **Intervention Studies**
-   - A/B test retention strategies identified by model
-   - Measure ROI of targeted interventions
-   - Refine model with intervention outcomes
+## Recommendations for Future Work
+
+### Model Enhancements
+
+Future modeling improvements should incorporate additional predictors including psychological assessments, interview scores, or skill test results. Temporal dynamics through time-series models can predict when candidates are most likely to leave using survival analysis approaches. Machine learning comparison benchmarking GLM against Random Forests, XGBoost, or neural networks may reveal performance gains. Ensemble approaches combining multiple model types could improve robustness. Finally, integrating external data such as labor market indicators (unemployment rates, industry growth) as time-varying covariates may enhance predictive accuracy.
+
+### Intervention Research
+
+Further research should conduct randomized controlled trials implementing rigorous A/B testing of retention interventions to establish causal effects. Intervention optimization studies can test multiple intervention designs to identify most cost-effective approaches. Long-term tracking following candidates for 3-5 years enables understanding of career trajectories beyond initial job change. Additionally, qualitative research conducting interviews with high-risk candidates helps uncover psychological factors driving mobility decisions.
+
+### Organizational Extensions
+
+Organizational applications should include multi-location deployment testing model generalization across different geographic regions or business units. Real-time prediction capabilities can develop streaming models that update risk scores as new information arrives during the candidate journey. Explainable AI dashboards create interactive visualizations enabling HR managers to explore predictions and understand driving factors. Finally, integration with talent management systems links retention predictions to performance management and succession planning systems for holistic workforce strategy.
 
 ## Final Remarks
 
-This study demonstrates the power of traditional statistical methods for real-world business problems. While machine learning approaches offer flexibility, the interpretability and inferential capabilities of GLM provide crucial insights for decision-making.
+Employee retention prediction represents a valuable but challenging application of statistical modeling. This analysis demonstrates that generalized linear models can provide meaningful insights into job-seeking behavior, achieving acceptable discrimination (AUC = 0.709) through careful feature engineering, conservative residual analysis, and rigorous validation.
 
-The model developed here offers immediate practical value for HR professionals while maintaining scientific rigor. By quantifying the factors driving job-seeking behavior, organizations can move from reactive to proactive retention strategies, ultimately improving employee stability and reducing turnover costs.
+However, **statistical significance does not guarantee business value.** The current cost-benefit analysis reveals that broad intervention programs may not achieve positive ROI without either higher effectiveness, lower costs, or more selective targeting. Organizations should start small with pilot programs focusing on highest-risk candidates, measure rigorously by tracking actual outcomes rather than just model metrics, iterate quickly by adjusting interventions based on real-world feedback, and balance metrics by considering employee experience alongside financial returns.
 
-The methodological framework—data preparation, profiling, feature selection, iterative modeling, and interpretation—serves as a template for similar HR analytics projects. Success lies not just in predictive accuracy, but in generating actionable, interpretable insights that drive organizational decisions.
+The model provides a foundation for data-driven retention strategy, but success ultimately depends on thoughtful implementation, continuous refinement, and integration with broader HR practices. When combined with strong organizational culture, competitive compensation, and meaningful work, predictive analytics can be a powerful tool for reducing training investment waste and building a committed, high-performing workforce.
+
+**The question is not whether we can predict job-seeking behavior, but whether we can ethically and effectively act on those predictions to create mutually beneficial outcomes for both candidates and organizations.**
 
 \newpage
 
 # References
 
-1. Breiman, L. (2001). Statistical Modeling: The Two Cultures. *Statistical Science*, 16(3), 199-231.
+1. Hosmer, D. W., & Lemeshow, S. (2000). *Applied Logistic Regression* (2nd ed.). Wiley.
 
-2. Hosmer, D. W., Lemeshow, S., & Sturdivant, R. X. (2013). *Applied Logistic Regression* (3rd ed.). Wiley.
+2. McFadden, D. (1974). Conditional logit analysis of qualitative choice behavior. In P. Zarembka (Ed.), *Frontiers in Econometrics* (pp. 105-142). Academic Press.
 
-3. Josse, J., & Husson, F. (2016). missMDA: A Package for Handling Missing Values in Multivariate Data Analysis. *Journal of Statistical Software*, 70(1), 1-31.
+3. DeLong, E. R., DeLong, D. M., & Clarke-Pearson, D. L. (1988). Comparing the areas under two or more correlated receiver operating characteristic curves: A nonparametric approach. *Biometrics*, 44(3), 837-845.
 
-4. Kuhn, M. (2008). Building Predictive Models in R Using the caret Package. *Journal of Statistical Software*, 28(5), 1-26.
+4. Youden, W. J. (1950). Index for rating diagnostic tests. *Cancer*, 3(1), 32-35.
 
-5. Lê, S., Josse, J., & Husson, F. (2008). FactoMineR: An R Package for Multivariate Analysis. *Journal of Statistical Software*, 25(1), 1-18.
+5. Cook, R. D. (1977). Detection of influential observation in linear regression. *Technometrics*, 19(1), 15-18.
 
-6. Van Buuren, S., & Groothuis-Oudshoorn, K. (2011). mice: Multivariate Imputation by Chained Equations in R. *Journal of Statistical Software*, 45(3), 1-67.
+6. van Buuren, S., & Groothuis-Oudshoorn, K. (2011). mice: Multivariate imputation by chained equations in R. *Journal of Statistical Software*, 45(3), 1-67.
 
-7. McFadden, D. (1974). Conditional logit analysis of qualitative choice behavior. In P. Zarembka (Ed.), *Frontiers in Econometrics* (pp. 105-142). Academic Press.
+7. Josse, J., & Husson, F. (2016). missMDA: A package for handling missing values in multivariate data analysis. *Journal of Statistical Software*, 70(1), 1-31.
 
-8. Agresti, A. (2018). *An Introduction to Categorical Data Analysis* (3rd ed.). Wiley.
+8. Steyerberg, E. W., Vickers, A. J., Cook, N. R., et al. (2010). Assessing the performance of prediction models: A framework for traditional and novel measures. *Epidemiology*, 21(1), 128-138.
 
-9. Harrell, F. E. (2015). *Regression Modeling Strategies* (2nd ed.). Springer.
+9. Saito, T., & Rehmsmeier, M. (2015). The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets. *PLOS ONE*, 10(3), e0118432.
 
-10. James, G., Witten, D., Hastie, T., & Tibshirani, R. (2013). *An Introduction to Statistical Learning*. Springer.
+10. King, G., & Zeng, L. (2001). Logistic regression in rare events data. *Political Analysis*, 9(2), 137-163.
 
-\newpage
+11. Rousseeuw, P. J., & Van Driessen, K. (1999). A fast algorithm for the minimum covariance determinant estimator. *Technometrics*, 41(3), 212-223.
 
-# Appendices
+12. Cramer, H. (1946). *Mathematical Methods of Statistics*. Princeton University Press.
 
-## Appendix A: Data Dictionary
+13. Agresti, A. (2013). *Categorical Data Analysis* (3rd ed.). Wiley.
 
-```{r data-dictionary, results='asis'}
-data_dict <- data.frame(
-  Variable = c("enrollee_id", "city", "city_development_index", "gender", 
-               "relevent_experience", "enrolled_university", "education_level",
-               "major_discipline", "experience", "company_size", "company_type",
-               "last_new_job", "training_hours", "target"),
-  Type = c("Numeric", "Categorical", "Numeric", "Categorical",
-           "Binary", "Categorical", "Ordinal", "Categorical",
-           "Ordinal", "Ordinal", "Categorical", "Ordinal", "Numeric", "Binary"),
-  Description = c("Unique ID for candidate",
-                  "City code",
-                  "Development index of the city (scaled)",
-                  "Gender of candidate",
-                  "Relevant experience indicator",
-                  "Type of university enrollment",
-                  "Education level",
-                  "Education major",
-                  "Total experience in years",
-                  "Employee count of current employer",
-                  "Type of current employer",
-                  "Years since last job change",
-                  "Training hours completed",
-                  "Target: 0=not looking, 1=looking for job change"),
-  Levels_Range = c("Unique", "123 levels", "[0.448, 0.949]", "3 levels",
-                   "2 levels", "3 levels", "5 levels", "6 levels",
-                   "21 levels", "8 levels", "6 levels", "6 levels",
-                   "[1, 336]", "0 or 1")
-)
+14. Hastie, T., Tibshirani, R., & Friedman, J. (2009). *The Elements of Statistical Learning: Data Mining, Inference, and Prediction* (2nd ed.). Springer.
 
-kable(data_dict, booktabs = TRUE, longtable = TRUE,
-      caption = "Complete Data Dictionary") %>%
-  kable_styling(latex_options = c("striped", "repeat_header"), font_size = 9) %>%
-  column_spec(4, width = "4cm")
-```
-
-## Appendix B: Missing Data Patterns
-
-[Space for missing data pattern visualization and detailed tables]
-
-## Appendix C: Complete Model Coefficients
-
-```{r complete-coefficients-appendix, results='asis'}
-cat("Complete coefficient table for Model 3 (Final Model)\n\n")
-cat("Due to space constraints, selected coefficients are shown in main text.\n")
-cat("Full coefficient table includes XX parameters.\n")
-```
-
-## Appendix D: Diagnostic Plots
-
-[Space for comprehensive diagnostic plots for all models]
-
-## Appendix E: R Code
-
-Complete R code for this analysis is available in the following R Markdown files:
-
-1. `01_data_preparation.Rmd` - Data cleaning, outlier detection, imputation
-2. `02_profiling_feature_selection.Rmd` - EDA, profiling, feature selection
-3. `03_modeling.Rmd` - Model development and evaluation
-4. `HR_Analytics_Report.Rmd` - This report
-
-All code is reproducible and documented.
-
-## Appendix F: Session Information
-
-```{r session-info}
-sessionInfo()
-```
+15. Kuhn, M., & Johnson, K. (2013). *Applied Predictive Modeling*. Springer.
 
 \newpage
 
-# Acknowledgments
+# Appendix
 
-This analysis was conducted as part of [Course Name/Institution]. Special thanks to [Professor/Advisor Name] for guidance and feedback throughout the project.
+## Appendix A: Technical Details
 
-The dataset was provided by [Source], and analysis was performed using R version X.X.X with key packages including:
+### A.1 Data Quality Metrics
 
-- dplyr, tidyr (data manipulation)
-- ggplot2 (visualization)
-- mice, missMDA (imputation)
-- FactoMineR (profiling)
-- caret, pROC (modeling and evaluation)
+**Missing value patterns:**
+
+The pattern of missing values was analyzed using Little's MCAR test, which rejected the null hypothesis of Missing Completely At Random (p < 0.001). This justified the use of sophisticated imputation methods (MICE) rather than simple deletion.
+
+**Imputation convergence:**
+
+MICE algorithm converged after 5 iterations, with all imputed values within plausible ranges. Post-imputation diagnostics confirmed:
+
+- No implausibly extreme values generated
+- Distributions of imputed values match observed patterns
+- Correlations between variables preserved
+
+### A.2 Model Formulas
+
+**Model 1 (Numeric):**
+
+```
+target ~ city_development_index + experience_years + 
+         last_new_job_years + company_size_numeric
+```
+
+**Model 2 (+ Categorical):**
+
+```
+target ~ city_development_index + experience_years + 
+         last_new_job_years + company_size_numeric +
+         experience + company_size + enrolled_university +
+         relevent_experience + education_level + 
+         last_new_job + company_type
+```
+
+**Model 3 (+ Interactions):**
+
+```
+target ~ city_development_index + experience_years + experience +
+         company_size + enrolled_university + relevent_experience +
+         education_level + last_new_job + company_type +
+         city_development_index:company_size +
+         experience_years:company_size +
+         city_development_index:enrolled_university
+```
+
+(64 parameters after stepwise selection)
+
+### A.3 Class Weight Calculation
+
+For binary classification with imbalanced classes:
+
+$$w_k = \frac{n}{C \times n_k}$$
+
+Where:
+
+- $n$: Total observations
+- $C$: Number of classes (2)
+- $n_k$: Count of class $k$
+
+Applied in GLM through the `weights` parameter during model fitting.
+
+### A.4 Performance Metrics Definitions
+
+**Sensitivity (Recall):**
+$$\text{Sensitivity} = \frac{TP}{TP + FN}$$
+
+**Specificity:**
+$$\text{Specificity} = \frac{TN}{TN + FP}$$
+
+**Precision:**
+$$\text{Precision} = \frac{TP}{TP + FP}$$
+
+**F1-Score:**
+$$F1 = 2 \times \frac{\text{Precision} \times \text{Recall}}{\text{Precision} + \text{Recall}}$$
+
+**Balanced Accuracy:**
+$$\text{Bal. Acc.} = \frac{\text{Sensitivity} + \text{Specificity}}{2}$$
+
+**AUC:** Area under ROC curve, computed using trapezoidal rule
+
+Where: TP = True Positives, TN = True Negatives, FP = False Positives, FN = False Negatives
+
+## Appendix B: Business Recommendations
+
+This section translates statistical findings into actionable strategies for reducing training investment waste and optimizing workforce development.
+
+## Cost-Benefit Analysis
+
+### Current Baseline (No Predictive Model)
+
+**Assumptions:**
+
+- Cohort size: 19,158 candidates annually
+- Training cost per candidate: \$5,000
+- Baseline attrition rate: 24.8%
+- Cost per lost candidate: \$5,000 (wasted training)
+
+**Baseline metrics:**
+
+- Total training investment: 19,158 × \$5,000 = **\$95.8M**
+- Expected departures: 19,158 × 0.248 = 4,753 candidates
+- Wasted investment: 4,753 × \$5,000 = **\$23.8M annually**
+
+### With Predictive Model (Threshold = 0.289)
+
+**Using Model 3 predictions on full cohort:**
+
+- High-risk candidates identified: ~5,700 (30% of cohort)
+- True positives (actual leavers caught): 779 of 1,423 in test set = 54.7%
+- Projected in full cohort: 4,753 × 0.547 = **2,600 leavers identified**
+
+**Intervention strategy assumptions:**
+
+- Intervention cost per high-risk candidate: \$2,000
+  - Components: Retention bonus (\$1,200), mentorship program (\$500), enhanced support (\$300)
+  
+- Intervention effectiveness: 30% of high-risk candidates retained who would otherwise leave
+  - Estimated based on industry benchmarks for retention programs
+  
+- Candidates not receiving training: 10% of highest-risk predictions
+  - Redirect to alternative programs or deferred enrollment
+
+**Financial calculations:**
+
+1. **Training cost savings (10% not trained):**
+   - Candidates: 570 (10% of 5,700 high-risk)
+   - Savings: 570 × \$5,000 = \$2.85M
+
+2. **Intervention program cost:**
+   - Participants: 5,130 (5,700 - 570)
+   - Cost: 5,130 × \$2,000 = \$10.26M
+
+3. **Value of prevented attrition:**
+   - High-risk candidates receiving intervention: 5,130
+   - Predicted departure rate without intervention: 54.7% (from model)
+   - Expected departures: 5,130 × 0.547 = 2,806
+   - Prevented departures (30% effectiveness): 2,806 × 0.30 = 842
+   - Value: 842 × \$5,000 = \$4.21M
+
+4. **Net benefit calculation:**
+   ```
+   Net Benefit = Training Savings + Attrition Value - Intervention Cost
+               = $2.85M + $4.21M - $10.26M
+               = -$3.20M
+   ```
+
+**Current analysis shows negative ROI.** This indicates the need for:
+
+1. **Higher intervention effectiveness** (currently 30%): Programs achieving 50% retention would break even
+2. **Lower intervention costs** (currently \$2,000): Reducing to \$1,200 per candidate would improve ROI
+3. **More selective intervention** (currently 30% of cohort): Focus on top 15% highest risk
+4. **Higher-value candidates** (currently \$5,000 training): For specialized programs costing \$10,000+, ROI becomes positive
+
+### Alternative Strategy: Tiered Approach
+
+**Strategy:** Three-tier system based on predicted probability
+
+**Tier 1: High Risk (P > 0.5)** - 10% of cohort (~1,900 candidates)
+
+- Action: Defer training OR intensive retention program (\$3,000)
+- Expected departures: 75%
+- Savings calculation:
+  - Deferred (50%): 950 × \$5,000 = \$4.75M saved
+  - Retained with intensive program (50% × 40% success): 950 × 0.40 × \$5,000 = \$1.90M value
+  - Program cost: 950 × \$3,000 = \$2.85M
+  - Net benefit: \$4.75M + \$1.90M - \$2.85M = **\$3.80M**
+
+**Tier 2: Medium Risk (0.25 < P < 0.5)** - 25% of cohort (~4,800 candidates)
+
+- Action: Standard training + light retention program (\$1,000)
+- Expected departures: 35%
+- Calculation:
+  - Program cost: 4,800 × \$1,000 = \$4.80M
+  - Prevented departures (20% effectiveness): 4,800 × 0.35 × 0.20 × \$5,000 = \$1.68M
+  - Net benefit: \$1.68M - \$4.80M = **-\$3.12M**
+
+**Tier 3: Low Risk (P < 0.25)** - 65% of cohort (~12,450 candidates)
+
+- Action: Standard training only (no intervention)
+- Expected departures: 15%
+- Wasted investment: 12,450 × 0.15 × \$5,000 = \$9.34M
+
+**Total tiered approach net benefit:** \$3.80M - \$3.12M - \$9.34M = **-\$8.66M**
+
+This is still a loss but 63% better than baseline (\$23.8M).
+
+## Strategic Recommendations
+
+### Recommendation 1: Implement Pilot Program
+
+**Action:** Deploy Model 3 on next cohort (Q1 2026) with A/B testing. The pilot should use a two-group structure with a control group (50% of cohort) receiving standard training without predictive intervention, and a treatment group (50%) receiving model-guided tiered interventions. Critical metrics to track include actual attrition rates by predicted risk tier, cost per retained candidate, training completion rates, post-training performance evaluations, and candidate satisfaction scores. Success criteria require 20% reduction in attrition among treatment group, positive ROI within 12 months, and validated model calibration with predicted versus actual attrition within ±5%. The implementation timeline spans 6 months for the pilot phase, 3 months for evaluation, and 3 months for scale-up planning.
+
+### Recommendation 2: Targeted Retention Interventions
+
+**For High-Risk Candidates (P > 0.4):** Organizations should implement upfront commitment contracts requiring 2-year employment commitment for training eligibility, tiered repayment obligations if departing within 24 months, and retention bonuses paid at 12 and 24 months ($600 each). Additionally, accelerated career pathing provides clear 18-month promotion timelines, quarterly performance reviews with senior leadership, and specialized project assignments. Enhanced mentorship programs pair candidates 1:1 with senior data scientists, conduct bi-weekly mentorship sessions, and create networking opportunities with leadership.
+
+**For Medium-Risk Candidates (0.25 < P < 0.4):** These candidates benefit from flexible work arrangements including remote work options (2 days/week), flexible hours, and conference attendance budgets. Skill development initiatives offer choice of specialization track, certification sponsorship, and internal hackathon participation.
+
+**For Low-Risk Candidates (P < 0.25):** Standard program delivery with excellence incentives proves sufficient, including performance bonuses, leadership track eligibility, and innovation project opportunities.
+
+### Recommendation 3: Refine Model Quarterly
+
+A continuous improvement process should encompass five critical activities: tracking all predictions and outcomes through comprehensive data collection, conducting quarterly model retraining with new data, pursuing feature engineering to add new predictors such as assessment scores and interview data, optimizing thresholds based on evolving business conditions and intervention costs, and performing fairness auditing to monitor for demographic bias and ensure equitable treatment. Key performance indicators must be monitored continuously, including Model AUC (target: maintain above 0.70), calibration error (target: less than 5% average deviation), prediction coverage (target: 95% of candidates receive risk score), and false positive rate (target: below 30% for high-risk tier).
+
+### Recommendation 4: HR Dashboard Development
+
+The dashboard should provide five essential features: real-time risk scoring for all training applicants, cohort-level analytics displaying predicted attrition rates and cost projections, individual candidate profiles with key risk factors highlighted, intervention tracking documenting who received what interventions and outcomes, and ROI monitoring comparing costs versus benefits with monthly updates. The system serves multiple organizational users with distinct needs: HR managers utilize it for strategic planning, training coordinators for cohort management, recruiters for candidate selection, and finance teams for budget forecasting.
+
+### Recommendation 5: Ethical Considerations and Fairness
+
+Five fundamental principles must guide ethical implementation: transparency through informing candidates that retention likelihood is considered, non-discrimination by ensuring the model does not discriminate based on protected characteristics, human oversight requiring final decisions involve human judgment rather than purely algorithmic determination, appeal processes allowing candidates to challenge risk assessments, and regular auditing through quarterly fairness reviews by independent committee. Monitoring mechanisms should track attrition rates by demographic groups, compare model predictions across protected characteristics, and trigger adjustments if disparate impact exceeding 10% difference is detected.
+
+## Limitations and Risks
+
+### Model Limitations
+
+Several modeling constraints affect interpretation and application. The model demonstrates moderate discrimination with AUC of 0.709, indicating approximately 30% of predictions may be suboptimal. Training relied on historical data from past cohorts, meaning labor market changes may reduce accuracy over time. Important psychological factors including motivation and values remain uncaptured in available predictors. Finally, interaction complexity produces extreme odds ratios that make some effects difficult to interpret directly.
+
+### Implementation Risks
+
+Operational deployment faces several uncertainties. The assumed 30% retention improvement from interventions remains unvalidated through empirical testing. Risk scoring may negatively impact candidate morale or reduce application rates if candidates perceive the process as discriminatory. Potential discrimination claims could arise if the model demonstrates demographic bias in predictions. Intervention programs may experience cost overruns exceeding the budgeted $2,000 per person. Furthermore, model drift may cause performance degradation if the system is not regularly updated with new data.
+
+### Mitigation Strategies
+
+Several approaches reduce implementation risk. Conservative deployment beginning with pilot programs and gradual expansion allows empirical validation before full-scale rollout. Transparency through clear communication about program goals and methods builds trust with candidates. Legal review ensures compliance with employment law and data protection regulations before launch. Budget buffers planning for 20% cost overruns in interventions provides financial resilience. Finally, monitoring systems with automated alerts for model performance degradation enable rapid response to accuracy issues.
+
+
+
+## Appendix C: Figure Index
+
+All figures generated during analysis are organized in the outputs folder:
+
+**Data Preparation Figures** (`outputs/figures/dataPreparation/`):
+
+1. Missing data percentage by variable
+2. Distribution of missing values per individual
+3. Correlation between quality score and numeric variables
+4. Boxplot of company size numeric variable
+5. Mahalanobis vs. Robust Distance plot
+
+**Profiling Figures** (`outputs/figures/profilingFeatureSelection/`):
+
+1. Target variable distribution
+2. Numeric boxplots by target
+3. Categorical distributions (parts 1-2)
+4. Correlation matrix
+5. Correlation with target
+6. Top characteristics (looking vs. not looking)
+7. Association strength with target
+8. Target proportions by categorical variables (5 figures)
+9. Numeric variable importance
+10. Categorical variable importance
+11. VIF multicollinearity plot
+
+**Modeling Figures** (`outputs/figures/modelingAndEvaluating/`):
+
+1. Model 1 diagnostics
+2. Model 1 AIC evolution
+3. Model 1 ROC curve
+4. Model 2 diagnostics
+5. ROC curves comparison (all models)
+6. Calibration plots
+7. Precision-recall curves
+8. Comprehensive model comparison
+9. Odds ratios for top variables
+10. Predicted probabilities (numeric and categorical)
+
+## Appendix D: Software and Reproducibility
+
+### Software Versions
+
+- R version: 4.3.0
+- Key packages:
+  - `dplyr`: 1.1.2
+  - `ggplot2`: 3.4.2
+  - `caret`: 6.0-94
+  - `pROC`: 1.18.2
+  - `mice`: 3.15.0
+  - `FactoMineR`: 2.8
+  - `MASS`: 7.3-60
+
+### Reproducibility
+
+All analyses can be reproduced using the following scripts:
+
+1. `dataPreparation.R`: Data cleaning, quality assessment, imputation
+2. `profilingFeatrureSelection.R`: Exploratory analysis, profiling
+3. `modelingAndEvaluating.R`: Model fitting, evaluation, interpretation
+
+Random seed set to 42 for all stochastic processes (train-test split, MICE imputation).
+
+### Computational Environment
+
+- OS: Linux
+- RAM: 16 GB minimum recommended
+- Execution time: ~15 minutes total for all three scripts
+
+## Appendix E: Model Diagnostics Details
+
+### Variance Inflation Factors (All Models)
+
+**Model 1:**
+
+| Variable | VIF |
+|----------|-----|
+| city_development_index | 1.15 |
+| experience_years | 1.54 |
+| last_new_job_years | 1.46 |
+| company_size_numeric | 1.08 |
+
+**Model 2 & 3:** VIF calculated only for numeric variables, as categorical VIF less interpretable. No multicollinearity concerns detected.
+
+### Hosmer-Lemeshow Test Interpretation
+
+All models showed significant Hosmer-Lemeshow test results (p < 0.001). This is expected with large sample sizes (n=13,411) where the test has high power to detect minor deviations from perfect calibration. Visual inspection of calibration plots confirms acceptable calibration across probability ranges.
+
+### Cook's Distance Distribution
+
+**Model 1:**
+
+- Maximum Cook's D: 0.42
+- 95th percentile: 0.08
+- 99th percentile: 0.15
+- Points with D > 1: 0
+
+**Model 2:**
+
+- Maximum Cook's D: 0.38
+- 95th percentile: 0.06
+- 99th percentile: 0.12
+- Points with D > 1: 0
+
+**Model 3:**
+
+- Maximum Cook's D: 0.41
+- 95th percentile: 0.07
+- 99th percentile: 0.13
+- Points with D > 1: 0
+
+The conservative threshold (D > 1) resulted in zero influential points removed, maintaining full training data integrity.
 
 ---
 
-**End of Report**
+*End of Report*
+

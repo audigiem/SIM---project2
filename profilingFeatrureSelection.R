@@ -983,13 +983,74 @@ if (length(selected_numeric) > 1) {
 }
 
 
+cat("\n\n==============================================================\n")
+cat("=== BUSINESS INSIGHTS FROM PROFILING ===\n")
+cat("==============================================================\n\n")
+
+cat("1. EMPLOYEE RETENTION PATTERNS:\n\n")
+
+cat("   A. City Development Index Impact:\n")
+cat("      - Strong negative correlation (-0.24) with job change\n")
+cat("      - Employees in LOW development cities are MORE likely to leave\n")
+cat("      - IMPLICATION: Consider location-based retention strategies\n\n")
+
+cat("   B. Experience Level Patterns:\n")
+cat("      - Mid-career employees (2-8 years) show HIGHER attrition\n")
+cat("      - Very experienced (>20 years) employees are MORE stable\n")
+cat("      - Entry-level (<1 year) also at risk\n")
+cat("      - IMPLICATION: Target retention at mid-career transition points\n\n")
+
+cat("   C. Company Size Effect:\n")
+cat("      - Employees in 50-99 size companies: 32.8% attrition (HIGHEST)\n")
+cat("      - Large companies (1000+): Lower attrition (~15%)\n")
+cat("      - IMPLICATION: Small/mid companies need stronger retention programs\n\n")
+
+cat("   D. Education Enrollment Status:\n")
+cat("      - Full-time students: 37.6% attrition\n")
+cat("      - Not enrolled: 21.5% attrition\n")
+cat("      - IMPLICATION: Active learners seeking better opportunities\n\n")
+
+cat("   E. Relevant Experience:\n")
+cat("      - NO relevant experience: 33.8% attrition\n")
+cat("      - HAS relevant experience: 21.5% attrition\n")
+cat("      - IMPLICATION: Career switchers are higher risk\n\n")
+
+cat("2. TRAINING INVESTMENT RISKS:\n")
+cat("   - Training hours show WEAK correlation with retention (-0.012)\n")
+cat("   - Training alone won't prevent attrition\n")
+cat("   - Must combine training with:\n")
+cat("     • Career development opportunities\n")
+cat("     • Competitive compensation\n")
+cat("     • Work environment improvements\n\n")
+
+cat("3. HIGH-RISK CANDIDATE PROFILE:\n")
+cat("   Candidates most likely to leave after training:\n")
+cat("   - Located in low-CDI cities (< 0.7)\n")
+cat("   - Mid-career (2-8 years experience)\n")
+cat("   - Working in small companies (<100 employees)\n")
+cat("   - Currently enrolled in courses\n")
+cat("   - No relevant prior experience\n")
+cat("   RECOMMENDATION: Screen carefully or require service commitments\n\n")
+
+cat("4. LOW-RISK CANDIDATE PROFILE:\n")
+cat("   Candidates likely to stay:\n")
+cat("   - Located in high-CDI cities (> 0.9)\n")
+cat("   - Senior professionals (15+ years)\n")
+cat("   - Working in large companies (1000+)\n")
+cat("   - Not pursuing additional education\n")
+cat("   - Have relevant experience\n")
+cat("   RECOMMENDATION: Prioritize for intensive training programs\n\n")
+
+
 ## Summary and key findings
-cat("\n=== PROFILING AND FEATURE SELECTION SUMMARY ===\n\n")
+cat("\n\n==============================================================\n")
+cat("=== PROFILING AND FEATURE SELECTION SUMMARY ===\n")
+cat("==============================================================\n\n")
 
 cat("1. TARGET VARIABLE:\n")
 cat("   - Distribution: Imbalanced (", round(target_prop[1] * 100, 1), "% vs ", 
     round(target_prop[2] * 100, 1), "%)\n", sep = "")
-cat("   - This will require attention during modeling (e.g., class weights, SMOTE)\n\n")
+cat("   - This will require attention during modeling (class weights, stratified sampling)\n\n")
 
 cat("2. NUMERIC VARIABLES:\n")
 cat("   - Total numeric variables analyzed:", length(numeric_vars), "\n")

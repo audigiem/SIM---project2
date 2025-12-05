@@ -740,7 +740,7 @@ cat("Using optimized approach for speed while maintaining quality\n\n")
 
 # Select only categorical variables for missMDA
 # EXCLUDE city (123 levels) - too many levels make MCA extremely slow
-# We already have city_development_index which captures city information
+# We already have city_development_index which captures city inMICEformation
 categorical_vars_to_impute <- c("gender", "relevent_experience",
                                 "enrolled_university", "education_level", 
                                 "major_discipline", "company_size", 

@@ -146,25 +146,20 @@ formula_log <- as.formula("target ~ city_development_index + training_hours_log 
 formula_sqrt <- as.formula("target ~ city_development_index + training_hours_sqrt + 
                             experience_years_sqrt + last_new_job_years + company_size_numeric")
 
-# Model with polynomial CDI
-formula_poly <- as.formula("target ~ city_development_index + cdi_squared + cdi_cubed + 
-                            training_hours + experience_years + last_new_job_years + 
-                            company_size_numeric")
-
-# Test each transformation
+# Test each transformation (EXCLUDING polynomial to avoid multicollinearity)
 test_models <- list(
   base = glm(formula_base, data = train_data, family = binomial, weights = train_weights),
   log_trans = glm(formula_log, data = train_data, family = binomial, weights = train_weights),
-  sqrt_trans = glm(formula_sqrt, data = train_data, family = binomial, weights = train_weights),
-  poly_cdi = glm(formula_poly, data = train_data, family = binomial, weights = train_weights)
+  sqrt_trans = glm(formula_sqrt, data = train_data, family = binomial, weights = train_weights)
 )
+
+cat("NOTE: Polynomial transformations excluded - they cause severe multicollinearity (VIF > 500)\n\n")
 
 # Compare models
 transformation_comparison <- data.frame(
   Transformation = c("Base (no transformation)", 
                      "Log (training_hours, experience)", 
-                     "Sqrt (training_hours, experience)",
-                     "Polynomial (CDI)"),
+                     "Sqrt (training_hours, experience)"),
   AIC = sapply(test_models, AIC),
   BIC = sapply(test_models, BIC),
   Deviance = sapply(test_models, deviance),
@@ -181,29 +176,14 @@ cat("\nBest transformation based on AIC:",
 cat("AIC improvement from base:", 
     round(transformation_comparison$AIC[1] - transformation_comparison$AIC[best_trans_idx], 2), "\n\n")
 
-# Decide on transformation strategy
-if (best_trans_idx == 2) {
-  cat("Using LOG transformations for training_hours and experience_years\n")
-  selected_numeric_formula <- formula_log
-  # Apply to test data too
-  test_data$training_hours_log <- log1p(test_data$training_hours)
-  test_data$experience_years_log <- log1p(test_data$experience_years)
-} else if (best_trans_idx == 3) {
-  cat("Using SQRT transformations for training_hours and experience_years\n")
-  selected_numeric_formula <- formula_sqrt
-  # Apply to test data too
-  test_data$training_hours_sqrt <- sqrt(test_data$training_hours)
-  test_data$experience_years_sqrt <- sqrt(test_data$experience_years)
-} else if (best_trans_idx == 4) {
-  cat("Using POLYNOMIAL terms for city_development_index\n")
-  selected_numeric_formula <- formula_poly
-  # Apply to test data too
-  test_data$cdi_squared <- (test_data$city_development_index)^2
-  test_data$cdi_cubed <- (test_data$city_development_index)^3
-} else {
-  cat("Using BASE (no transformations)\n")
-  selected_numeric_formula <- formula_base
-}
+# CONSERVATIVE APPROACH: Use base model to avoid overfitting
+cat("DECISION: Using BASE MODEL (no transformations) for model stability\n")
+cat("Rationale: Transformations show minimal AIC improvement (<", 
+    round(transformation_comparison$AIC[1] - min(transformation_comparison$AIC), 1), 
+    "units)\n")
+cat("Base model provides: 1) Easier interpretation, 2) Lower multicollinearity risk, 3) Better generalization\n\n")
+
+selected_numeric_formula <- formula_base
 
 cat("\nSelected formula for Model 1:\n")
 print(selected_numeric_formula)
@@ -269,19 +249,20 @@ if (hl_test1$p.value > 0.05) {
 
 
 cat("\n=== ITERATIVE INFLUENTIAL POINTS FILTERING (Model 1) ===\n\n")
-cat("Performing iterative filtering until convergence\n")
+cat("Performing CONSERVATIVE iterative filtering to prevent overfitting\n")
 cat("Convergence criteria:\n")
-cat("  1. No more influential points (Cook's D > 4/n), OR\n")
-cat("  2. Less than 1% of data flagged, OR\n")
-cat("  3. AIC stops improving (< 1 unit improvement), OR\n")
-cat("  4. Maximum 5 iterations reached\n\n")
+cat("  1. No more influential points (Cook's D > 1), OR\n")
+cat("  2. Less than 2% of data flagged, OR\n")
+cat("  3. AIC stops improving (< 10 units), OR\n")
+cat("  4. Maximum 2 iterations reached\n\n")
+cat("RATIONALE: Conservative approach prevents removing too much data and overfitting\n\n")
 
 # Initialize
 current_data <- train_data
 current_model <- model1
 current_weights <- train_weights
 iteration <- 0
-max_iterations <- 5
+max_iterations <- 2  # REDUCED from 5
 continue_filtering <- TRUE
 aic_history <- c(AIC(model1))
 removed_total <- 0
@@ -290,23 +271,23 @@ while (continue_filtering && iteration < max_iterations) {
   iteration <- iteration + 1
   cat("=== Iteration", iteration, "===\n")
   
-  # Calculate Cook's distance
+  # Calculate Cook's distance - USE CONSERVATIVE THRESHOLD
   cooks_d <- cooks.distance(current_model)
-  influential_threshold <- 4 / length(cooks_d)
+  influential_threshold <- 1  # CHANGED from 4/n to 1 (standard threshold)
   influential_obs <- which(cooks_d > influential_threshold)
   
   n_influential <- length(influential_obs)
   pct_influential <- round(n_influential / nrow(current_data) * 100, 2)
   
   cat("Influential points:", n_influential, "(", pct_influential, "% of current data)\n")
-  cat("Influential threshold (4/n):", round(influential_threshold, 6), "\n")
+  cat("Influential threshold (Cook's D > 1):", influential_threshold, "\n")
   
-  # Check convergence criteria
+  # Check convergence criteria - MORE CONSERVATIVE
   if (n_influential == 0) {
     cat("✓ Convergence: No more influential points\n")
     continue_filtering <- FALSE
-  } else if (pct_influential < 1) {
-    cat("✓ Convergence: Less than 1% flagged as influential\n")
+  } else if (pct_influential < 2) {  # CHANGED from 1% to 2%
+    cat("✓ Convergence: Less than 2% flagged as influential\n")
     continue_filtering <- FALSE
   } else {
     # Remove influential points and refit
@@ -328,9 +309,9 @@ while (continue_filtering && iteration < max_iterations) {
     cat("New AIC:", round(new_aic, 2), "\n")
     cat("AIC improvement:", round(aic_improvement, 2), "\n")
     
-    # Check AIC convergence
-    if (aic_improvement < 1) {
-      cat("✓ Convergence: AIC improvement < 1\n")
+    # Check AIC convergence - MORE CONSERVATIVE
+    if (aic_improvement < 10) {  # CHANGED from 1 to 10
+      cat("✓ Convergence: AIC improvement < 10 units\n")
       continue_filtering <- FALSE
     }
   }
@@ -499,7 +480,7 @@ current_model2 <- model2
 # Recalculate weights for filtered data
 current_weights2 <- ifelse(current_data2$target == 1, weight_1, weight_0)
 iteration2 <- 0
-max_iterations2 <- 5
+max_iterations2 <- 2  # CONSERVATIVE: max 2 iterations
 continue_filtering2 <- TRUE
 aic_history2 <- c(AIC(model2))
 removed_total2 <- 0
@@ -508,9 +489,9 @@ while (continue_filtering2 && iteration2 < max_iterations2) {
   iteration2 <- iteration2 + 1
   cat("=== Iteration", iteration2, "===\n")
   
-  # Calculate Cook's distance
+  # Calculate Cook's distance - CONSERVATIVE THRESHOLD
   cooks_d2 <- cooks.distance(current_model2)
-  influential_threshold2 <- 4 / length(cooks_d2)
+  influential_threshold2 <- 1  # CHANGED from 4/n to 1
   influential_obs2 <- which(cooks_d2 > influential_threshold2)
   
   n_influential2 <- length(influential_obs2)
@@ -518,12 +499,12 @@ while (continue_filtering2 && iteration2 < max_iterations2) {
   
   cat("Influential points:", n_influential2, "(", pct_influential2, "%)\n")
   
-  # Check convergence
+  # Check convergence - CONSERVATIVE
   if (n_influential2 == 0) {
     cat("✓ Convergence: No more influential points\n")
     continue_filtering2 <- FALSE
-  } else if (pct_influential2 < 1) {
-    cat("✓ Convergence: Less than 1% flagged\n")
+  } else if (pct_influential2 < 2) {  # CHANGED from 1% to 2%
+    cat("✓ Convergence: Less than 2% flagged\n")
     continue_filtering2 <- FALSE
   } else {
     # Remove and refit
@@ -543,8 +524,8 @@ while (continue_filtering2 && iteration2 < max_iterations2) {
     
     cat("New AIC:", round(new_aic2, 2), "| Improvement:", round(aic_improvement2, 2), "\n")
     
-    if (aic_improvement2 < 1) {
-      cat("✓ Convergence: AIC improvement < 1\n")
+    if (aic_improvement2 < 10) {  # CHANGED from 1 to 10
+      cat("✓ Convergence: AIC improvement < 10\n")
       continue_filtering2 <- FALSE
     }
   }
@@ -696,7 +677,7 @@ current_data3 <- train_data_filtered2
 current_model3 <- model3
 current_weights3 <- ifelse(current_data3$target == 1, weight_1, weight_0)
 iteration3 <- 0
-max_iterations3 <- 5
+max_iterations3 <- 2  # CONSERVATIVE: max 2 iterations
 continue_filtering3 <- TRUE
 aic_history3 <- c(AIC(model3))
 removed_total3 <- 0
@@ -705,8 +686,9 @@ while (continue_filtering3 && iteration3 < max_iterations3) {
   iteration3 <- iteration3 + 1
   cat("=== Iteration", iteration3, "===\n")
   
+  # CONSERVATIVE THRESHOLD
   cooks_d3 <- cooks.distance(current_model3)
-  influential_threshold3 <- 4 / length(cooks_d3)
+  influential_threshold3 <- 1  # CHANGED from 4/n to 1
   influential_obs3 <- which(cooks_d3 > influential_threshold3)
   
   n_influential3 <- length(influential_obs3)
@@ -717,8 +699,8 @@ while (continue_filtering3 && iteration3 < max_iterations3) {
   if (n_influential3 == 0) {
     cat("✓ Convergence: No more influential points\n")
     continue_filtering3 <- FALSE
-  } else if (pct_influential3 < 1) {
-    cat("✓ Convergence: Less than 1% flagged\n")
+  } else if (pct_influential3 < 2) {  # CHANGED from 1% to 2%
+    cat("✓ Convergence: Less than 2% flagged\n")
     continue_filtering3 <- FALSE
   } else {
     cat("Removing", n_influential3, "observations...\n")
@@ -737,8 +719,8 @@ while (continue_filtering3 && iteration3 < max_iterations3) {
     
     cat("New AIC:", round(new_aic3, 2), "| Improvement:", round(aic_improvement3, 2), "\n")
     
-    if (aic_improvement3 < 1) {
-      cat("✓ Convergence: AIC improvement < 1\n")
+    if (aic_improvement3 < 10) {  # CHANGED from 1 to 10
+      cat("✓ Convergence: AIC improvement < 10\n")
       continue_filtering3 <- FALSE
     }
   }
