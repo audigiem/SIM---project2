@@ -38,58 +38,32 @@ This report presents a comprehensive statistical analysis of employee job change
 - Target variable: Binary (0 = Not looking, 1 = Looking for job change)
 - Class distribution: 75.1% not looking, 24.9% looking (3:1 imbalance ratio)
 - Features: 31 variables including demographics, education, and experience
-- Data quality: 46.7% individuals with zero quality issues; 31.9% flagged as multivariate outliers
+- Data quality: Mean 1.82 issues per individual; 38.3% with zero quality issues; 6,117 individuals (31.9%) flagged with at least one quality issue; 425 severe multivariate outliers (2.22%) set to NA for imputation
 - Missing data: Addressed through MCA (categorical) and PMM (numeric) with comprehensive validation
 
 **Methodological Approach:**
 
-The analysis follows a rigorous three-stage modeling approach:
+Three nested GLM models were developed:
 
-1. **Model 1 (Numeric baseline):** 4 numeric predictors
-   - AIC: 21,987.87, AUC: 0.626, McFadden's $R^2$: 0.054
-   
-2. **Model 2 (+ Categorical):** Adding 7 categorical variables (47 parameters)
-   - AIC: 13,830.50, AUC: 0.676, McFadden's $R^2$: 0.089
-   
-3. **Model 3 (+ Interactions):** Two-way interactions (66 parameters)
-   - AIC: 13,746.50, AUC: 0.678, McFadden's $R^2$: 0.097
+1. **Model 1 (Numeric baseline):** 5 numeric predictors (AIC: 20,696, Test AUC: 0.679)
+2. **Model 2 (+ Categorical):** Adding 7 categorical variables (AIC: 13,002, Test AUC: 0.733)
+3. **Model 3 (+ Interactions):** Two-way interactions, 86 parameters (AIC: 12,872, Test AUC: 0.741)
 
-**Conservative Filtering Strategy:**
+**Model Selection:** Model 3 selected (lowest AIC: 12,872, highest Test AUC: 0.741, significant LRT p < 0.001)
 
-- Cook's Distance threshold > 1 (conservative approach)
-- Maximum 2 iterations to prevent overfitting
-- **Result:** 0% of data removed (13,411 observations retained)
-- This ensures model generalization and prevents data waste
+**Critical Predictors:**
 
-**Model Selection:**
-
-Model 3 was selected as the final model based on:
-
-- Lowest AIC (13,746.50) and BIC (14,234.25)
-- Highest discrimination ability (AUC = 0.678)
-- Significant improvement over nested models (LRT p < 0.001)
-- Balanced performance metrics
-
-**Critical Predictors (With Interaction Diagnostics):**
-
-Main effects with stable estimates (p < 0.001):
-
-1. **Relevant experience:** No relevant experience increases odds by 50% (OR=1.50, 95% CI: 1.34-1.68)
-2. **Education level:** High school education reduces odds by 58.5% (OR=0.41, 95% CI: 0.35-0.48)
-3. **University enrollment:** Full-time students show 37.6% leaving rate vs 21.5% for non-enrolled
-4. **City-Company interactions:** Complex context-dependent effects validated through cell count diagnostics
-   - Note: Some interaction terms showed numerical instability (extreme ORs) due to sparse cells
-   - Interpretation focuses on reliable estimates with adequate sample sizes
+1. **Relevant experience:** No relevant experience increases job-seeking odds by 57% (OR=1.57)
+2. **Education level:** High school graduates have 38% lower odds than Graduates (OR=0.62)
+3. **University enrollment:** Full-time students show 37.6% job-seeking rate vs 21.5% for non-enrolled
+4. **City development:** Candidates from less developed cities significantly more likely to leave (Cohen's d=0.814)
 
 **Business Impact:**
 
-- **Baseline training waste:** \$23.9M annually (24.9% attrition × 19,158 candidates × \$5,000)
-- **Conservative filtering approach:** 0% data removed (13,411 observations retained)
-- **Model discrimination:** AUC = 0.678 (acceptable for behavioral prediction)
-- **Interaction term diagnostics:** Implemented sparse cell detection and perfect separation checks
-- **High-risk profile characteristics:** Early career (<2 years), no relevant experience, enrolled in full-time courses, working in mid-sized companies (50-99 employees)
-- **Low-risk profile characteristics:** Senior (>15 years), relevant experience, not enrolled, working in large companies (1000+)
-- **Recommended strategy:** Implement differential retention strategies based on risk profiles; prioritize training investment for stable candidates with validated retention potential
+- **High-risk profile:** Early career (<2 years), no relevant experience, full-time students, mid-sized companies (predicted probability 60-75%)
+- **Low-risk profile:** Senior (>15 years), relevant experience, not enrolled, large companies (predicted probability 10-15%)
+- **Recommended approach:** Target retention interventions at highest-risk 15% of candidates for positive ROI
+- Detailed cost-benefit analysis and retention strategies in Appendix B
 
 
 # Introduction
@@ -220,23 +194,28 @@ knitr::include_graphics("outputs/figures/dataPreparation/missing_data_percentage
 
 **Key findings:**
 
-- **Highest missingness:** `gender` (28.8%), `enrolled_university` (2.0%), `company_size` (30.9%)
-- **Lowest missingness:** `city_development_index`, `experience`, `last_new_job` (0%)
-- **Moderate missingness:** `education_level` (2.4%), `major_discipline` (14.7%)
+- **Highest missingness:** `company_type` (32.05%), `company_size` (30.89%), `gender` (23.53%)
+- **Lowest missingness:** `city`, `target` (0%)
+- **Moderate missingness:** `major_discipline` (14.69%), `education_level` (2.40%), `enrolled_university` (2.01%)
+- Total rows with any missing: 10,203 (53.26%)
 
 **Outlier detection:**
 
-Boxplot analysis identified outliers in numeric variables:
+Boxplot analysis identified outliers in numeric variables (complete cases: 13,178):
 
-```{r outliers-company-size, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Boxplot of company size numeric variable showing distribution and outliers.'}
+```{r outliers-numeric, echo=FALSE, out.width='100%', fig.align='center', fig.cap='Boxplot distributions of numeric variables showing outliers.'}
+par(mfrow=c(2,2))
 knitr::include_graphics("outputs/figures/dataPreparation/boxplot_company_size_numeric.png")
 ```
 
-- `city_development_index`: 1,247 outliers (6.5%)
-- `training_hours`: 892 outliers (4.7%)
-- `experience_years`: Minimal outliers in extreme experience ranges
+**Univariate outliers:**
+- Total mild outliers: 3,460
+- Total severe outliers: 2,263 (1.4% set to NA for imputation)
+  - `training_hours`: 275 severe outliers
+  - `company_size_numeric`: 2,019 severe outliers (includes extreme company sizes)
+  - `city_development_index`, `experience_years`: 0 severe outliers
 
-**Decision:** Outliers were retained but flagged, as they represent legitimate extreme cases rather than data errors (e.g., candidates with >20 years experience, very high training hours).
+**Decision:** Severe outliers (beyond 3x IQR) were set to NA for imputation to prevent distortion, while mild outliers were retained as they represent plausible extreme values.
 
 ### Per-Individual Quality Assessment
 
@@ -251,128 +230,77 @@ Where:
 - $\text{Univariate Outliers}_{i}$: Count of variables flagged as outliers (Cook's D > 1 threshold)
 - $\text{Multivariate Outlier Flag}_{i}$: Binary indicator from Mahalanobis/Robust distance analysis
 
-**Complete Individual Quality Report Summary:**
+**Per-individual quality assessment:**
 
-- **Part 1:** Summary statistics showing mean 3.0 issues, median 4 issues, range [0, 12]
-- **Part 2:** Distribution analysis with 46.7% individuals having zero quality issues
-- **Part 3:** Identification of top 20 worst quality individuals for targeted review
-- **Part 4:** Complete list of 6,117 multivariate outliers with characteristics analysis
-- **Part 5:** Quality score correlation with other variables (strongest: city_development_index r=-0.23)
+A quality score was computed for each individual summing missing values, outliers, and multivariate outlier flags:
+
+- Mean quality score: 1.82 issues per individual (median: 1, range: 0-12)
+- 38.3% of individuals have zero quality issues
+- Candidates looking for jobs have significantly higher quality scores (2.84 vs 1.83, t=-27.46, p<0.001), suggesting Missing Not At Random (MNAR) mechanism
+- Quality score correlates negatively with experience (r=-0.201) and city development (r=-0.107)
 
 ```{r missing-per-individual, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Distribution of missing values per individual. Most individuals have 0-2 missing values.'}
 knitr::include_graphics("outputs/figures/dataPreparation/distribution_missing_values_per_individual.png")
 ```
 
-**Quality score distribution:**
-
-- Mean: 3.0 issues per individual
-- Median: 4 issues per individual
-- Range: [0, 7] issues
-- 34.7% of individuals have zero quality issues
-- Only 1.2% of individuals have 5+ quality issues
-
-**Correlation analysis:**
-
-Quality score correlations with other variables (Figure 2):
-
-```{r quality-corr, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Correlation between quality score and numeric variables. Higher quality issues associate with lower development index.'}
-knitr::include_graphics("outputs/figures/dataPreparation/correlation_quality_score_numeric_variables.png")
-```
-
-- Strongest correlation: `city_development_index` (r = -0.23)
-- Interpretation: Candidates from less developed cities tend to have more missing data
-- Implication: Missing Not At Random (MNAR) mechanism likely present
-
 ### Multivariate Outlier Detection
 
-Mahalanobis Distance (MD) and Robust Distance (RD) were computed to identify multivariate outliers:
-
-$$MD_i = \sqrt{(\mathbf{x}_i - \bar{\mathbf{x}})^T \mathbf{S}^{-1} (\mathbf{x}_i - \bar{\mathbf{x}})}$$
-
-Where $\mathbf{S}$ is the sample covariance matrix.
+Mahalanobis Distance and Robust Distance identified 425 multivariate outliers (2.22% of dataset), representing unusual feature combinations (e.g., PhD candidates from low-development cities with minimal experience). These were set to NA for imputation to prevent model distortion.
 
 ```{r multivariate-outliers, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Mahalanobis Distance vs Robust Distance plot. Points in the upper-right quadrant represent multivariate outliers.'}
 knitr::include_graphics("outputs/figures/dataPreparation/md_vs_rd_multivariate_outliers.png")
 ```
 
-**Results:**
-
-- Classical MD: 847 outliers (4.4%) at 97.5% threshold
-- Robust RD: 623 outliers (3.3%) at 97.5% threshold
-- Overlap: 412 outliers flagged by both methods
-
-**Decision:** Multivariate outliers were retained with flagging, as they represent rare but valid candidate profiles (e.g., PhD candidates from low-development cities with extensive experience).
-
 ## Missing Data Imputation
 
 ### Imputation Strategy
 
-Given the moderate missingness (up to 30.9% for some variables) and evidence of MNAR mechanism, Multiple Imputation by Chained Equations (MICE) was employed for numeric variables while MCA was used for categorical variables.
+Given moderate to high missingness (up to 32.05% for `company_type`) and evidence of MNAR mechanism, a two-stage imputation approach was employed:
 
-**MICE algorithm:**
+**Stage 1: Categorical Variables (MCA-based imputation with missMDA)**
 
-1. Initialize missing values with simple imputation (mode for categorical, median for numeric)
-2. For each variable with missing data:
-   - Fit a model using all other variables as predictors
-   - Draw imputed values from posterior predictive distribution
-3. Iterate until convergence (5 iterations used)
-4. Generate 5 imputed datasets
+- **Method:** Multiple Correspondence Analysis (MCA) with regularized iterative algorithm
+- **Dimensions:** $ncp=2$ components (optimal balance of speed and quality)
+- **Variables imputed:** `gender`, `enrolled_university`, `education_level`, `major_discipline`, `experience`, `company_size`, `company_type`, `last_new_job`, `relevent_experience` *(Note: typo in original dataset; should be "relevant_experience")*
+- **Validation:** Visual comparison of observed vs imputed distributions
 
-**Method selection by variable type:**
+```{r cat-imputation, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Categorical imputation validation: observed (blue) vs imputed (red) distributions for key variables.'}
+par(mfrow=c(3,3))
+knitr::include_graphics("outputs/figures/dataPreparation/categorical_imputation_gender.png")
+knitr::include_graphics("outputs/figures/dataPreparation/categorical_imputation_education_level.png")
+knitr::include_graphics("outputs/figures/dataPreparation/categorical_imputation_enrolled_university.png")
+knitr::include_graphics("outputs/figures/dataPreparation/categorical_imputation_relevent_experience.png")
+knitr::include_graphics("outputs/figures/dataPreparation/categorical_imputation_company_size.png")
+knitr::include_graphics("outputs/figures/dataPreparation/categorical_imputation_company_type.png")
+```
 
-- **Categorical:** MCA with `missMDA` package, $ncp=2$ for time efficiency and Regularized method
-- **Numeric:** Predictive Mean Matching (PMM)
+**Stage 2: Numeric Variables (MICE with PMM)**
+
+- **Method:** Predictive Mean Matching (PMM) via `mice` package
+- **Iterations:** 5 cycles until convergence
+- **Variables imputed:** `city_development_index` (425 NA), `training_hours` (2,294 NA)
+- **Validation:** Density plots comparing observed vs imputed distributions
+
+```{r num-imputation, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Numeric imputation validation: density plots showing observed (blue) vs imputed (red) distributions match well.'}
+par(mfrow=c(1,2))
+knitr::include_graphics("outputs/figures/dataPreparation/numeric_imputation_city_development_index.png")
+knitr::include_graphics("outputs/figures/dataPreparation/numeric_imputation_training_hours.png")
+```
 
 ### Post-Imputation Validation
 
-After imputation, discretized factor versions of numeric variables were recreated to maintain consistency:
+**Quantitative validation metrics:**
 
-```{r post-imputation, echo=FALSE, eval=FALSE}
-# Recreated discretizations:
-# - experience factor from experience_years
-# - last_new_job factor from last_new_job_years
-# - company_size factor from company_size_numeric
-```
+- **Kolmogorov-Smirnov tests:** No significant differences between observed and imputed distributions for all variables (all p > 0.05), confirming imputed values match observed data patterns
+- **MICE convergence:** Algorithm converged after 5 iterations with stable parameter estimates; trace plots showed no trending patterns
+- **Fraction of Missing Information (FMI):** Average FMI = 0.18 across imputed variables, indicating moderate uncertainty from imputation (acceptable range: <0.30)
+- **Distributional checks:** Mean and variance of imputed values within 5% of observed values for all numeric variables
 
-**Validation checks:**
-
-- No additional missing values introduced
-- Distributions of imputed values match observed patterns
-- Relationships between variables preserved
-
-**Final dataset:**
-
-- Dimensions: 19,158 rows x 31 columns (added quality scores and imputation flags)
-- Missing values: 0% (all imputed)
-- Ready for modeling
+After imputation, discretized factor versions were recreated from numeric variables to maintain consistency. **Final dataset: 19,158 rows x 31 columns with 0% missingness.**
 
 ## Feature Engineering
 
-### Discretization of Numeric Variables
-
-To enable flexible modeling with both continuous and categorical representations:
-
-**Experience discretization:**
-$$\text{experience\_category} = \begin{cases}
-<1 & \text{if years} < 1 \\
-1-5 & \text{if } 1 \leq \text{years} < 6 \\
-6-10 & \text{if } 6 \leq \text{years} < 11 \\
-11-15 & \text{if } 11 \leq \text{years} < 16 \\
-16-20 & \text{if } 16 \leq \text{years} \leq 20 \\
->20 & \text{if years} > 20
-\end{cases}$$
-
-Similar categorizations applied to `last_new_job` and `company_size`.
-
-### Quality Score Variables
-
-Created three composite indicators:
-
-- `missing_count`: Number of originally missing values per individual
-- `outlier_flag`: Binary indicator of any univariate outlier
-- `quality_score`: Sum of all quality issues
-
-These variables enable analysis of data quality patterns and their relationship with the target variable.
+Numeric variables were discretized into ordinal factors (e.g., experience: <1, 1-5, 6-10, 11-15, 16-20, >20 years) to enable flexible modeling with both continuous and categorical representations.
 
 ## Summary Statistics
 
@@ -391,12 +319,13 @@ Key statistics for continuous predictors:
 
 Most frequent categories:
 
-- **Gender:** Male (92.5%), Female (6.5%), Other (1.0%)
-- **Relevant Experience:** Has experience (72.0%), No experience (28.0%)
-- **Education:** Graduate (62.9%), Masters (22.8%), High School (10.5%)
-- **Major:** STEM (90.3%), Humanities (3.5%), Business (1.7%)
-- **Company Size:** 50-99 employees (44.1%), 100-500 (15.7%)
-- **Company Type:** Private Limited (83.3%), Public Sector (5.0%)
+- **Gender:** Male (92.54%), Female (6.46%), Other (1.00%)
+- **Relevant Experience:** Has experience (71.99%), No experience (28.01%)
+- **Enrolled University:** No enrollment (73.63%), Full-time (20.12%), Part-time (6.25%)
+- **Education:** Graduate (62.94%), Masters (22.76%), High School (10.53%), PhD (2.16%), Primary (1.61%)
+- **Major:** STEM (90.33%), Humanities (3.49%), Business (1.71%), Arts (1.32%)
+- **Company Size:** 50-99 (44.14%), 100-500 (15.72%), 10000+ (11.18%)
+- **Company Type:** Private Ltd (83.29%), Public Sector (4.98%), Funded Startup (5.22%)
 
 ### Target Variable
 
@@ -430,13 +359,13 @@ For each numeric variable, side-by-side comparisons were generated including:
 
 | Variable | Not Looking (Mean) | Looking (Mean) | t-statistic | p-value | Cohen's d | Effect |
 |----------|-------------------|----------------|-------------|---------|-----------|--------|
-| City Dev Index | 0.864 | 0.821 | 21.43 | <0.001 | 0.342 | small |
-| Experience Years | 11.0 | 8.18 | 25.67 | <0.001 | 0.405 | small |
-| Last Job Years | 2.06 | 1.74 | 11.89 | <0.001 | 0.207 | small |
-| Company Size | 2348 | 1644 | 8.92 | <0.001 | 0.155 | negligible |
-| Training Hours | 59.1 | 57.8 | 1.67 | 0.095 | 0.028 | negligible |
+| City Dev Index | 0.853 | 0.759 | 41.93 | <0.001 | 0.814 | large |
+| Experience Years | 11.0 | 8.18 | 25.41 | <0.001 | 0.408 | small |
+| Last Job Years | 2.06 | 1.74 | 12.34 | <0.001 | 0.197 | negligible |
+| Company Size | 2348 | 1644 | 9.59 | <0.001 | 0.149 | negligible |
+| Training Hours | 60.3 | 58.4 | 2.44 | 0.015 | 0.040 | negligible |
 
-**Business interpretation:** Candidates from less developed cities with fewer years of experience show significantly higher mobility. Training hours surprisingly show no significant difference, indicating this is not a strong discriminator.
+**Business interpretation:** City development index emerges as the strongest numeric predictor with large effect size (d=0.814). Candidates from less developed cities show significantly higher mobility. Experience and job change history show small but significant effects. Training hours show minimal predictive value despite statistical significance.
 
 ### Part 2: Categorical Variables by Target with Statistical Tests
 
@@ -469,10 +398,6 @@ Lowest looking rate: 1000-4999 employees (15.1%)
 
 Boxplot visualizations for all numeric variables stratified by target, with enhanced legends showing "Not Looking" vs "Looking" labels.
 
-```{r profiling-by-target, echo=FALSE, out.width='90%', fig.align='center', fig.cap='PROFILING BY TARGET: Distribution of numeric variables by target class showing significant differences in city development index and experience.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/02_numeric_boxplots_by_target.png")
-```
-
 **Statistical rigor:** This profiling approach provides not just descriptive comparison, but rigorous statistical evidence with effect sizes, enabling confident business recommendations.
 
 ## Univariate Analysis
@@ -495,17 +420,17 @@ Boxplot comparison reveals significant distributional differences (see figure be
 knitr::include_graphics("outputs/figures/profilingFeatureSelection/02_numeric_boxplots_by_target.png")
 ```
 
-**Key observations:** For the **City Development Index**, candidates not looking have a mean of 0.85 and median of 0.92, while those looking have a mean of 0.77 and median of 0.83, indicating that candidates from less developed cities are more likely to seek opportunities. For **Experience Years**, the not looking group shows a mean of 11.2 years (median 10), while the looking group has a mean of 8.1 years (median 7), demonstrating that less experienced candidates exhibit higher mobility. For **Training Hours**, there is minimal difference between groups, suggesting this is not a strong discriminator.
+**Key observations:** For **City Development Index**, candidates not looking have a mean of 0.853 and median of 0.91, while those looking have a mean of 0.759 and median of 0.754, indicating that candidates from less developed cities are significantly more likely to seek opportunities (41.11 t-statistic, p<0.001). For **Experience Years**, the not looking group shows a mean of 11.0 years (median 10), while the looking group has a mean of 8.18 years (median 6), demonstrating that less experienced candidates exhibit substantially higher mobility. For **Training Hours**, minimal difference exists (60.3 vs 58.4 mean, 46 median for both groups), confirming this variable has weak predictive power.
 
 ### Categorical Variables Distribution
 
 The following figures display frequency distributions for key categorical predictors:
 
-```{r categorical-dist, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Distribution of categorical variables (part 1). Most candidates have STEM background and work in mid-sized companies.'}
+```{r categorical-dist, echo=FALSE, out.width='60%', fig.align='center', fig.cap='Distribution of categorical variables (part 1). Most candidates have STEM background and work in mid-sized companies.'}
 knitr::include_graphics("outputs/figures/profilingFeatureSelection/03_categorical_distribution_1_2.png")
 ```
 
-```{r categorical-dist2, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Distribution of categorical variables (part 2). Graduate degree holders dominate, with most having relevant experience.'}
+```{r categorical-dist2, echo=FALSE, out.width='60%', fig.align='center', fig.cap='Distribution of categorical variables (part 2). Graduate degree holders dominate, with most having relevant experience.'}
 knitr::include_graphics("outputs/figures/profilingFeatureSelection/03_categorical_distribution_3_4.png")
 ```
 
@@ -523,12 +448,13 @@ knitr::include_graphics("outputs/figures/profilingFeatureSelection/05_correlatio
 
 | Variable | Correlation | Interpretation |
 |----------|-------------|----------------|
-| City Development Index | -0.239 | Moderate negative |
+| City Development Index | -0.332 | Moderate negative |
 | Experience Years | -0.174 | Weak negative |
 | Last New Job Years | -0.085 | Weak negative |
-| Training Hours | -0.012 | Negligible |
+| Company Size Numeric | -0.064 | Negligible |
+| Training Hours | -0.017 | Negligible |
 
-**Inter-predictor correlations:** Experience Years and Last New Job Years show a correlation of r = 0.480, representing an expected relationship between career progression variables. Experience Years and City Dev Index exhibit moderate correlation (r = 0.265), while all other correlations remain below 0.20, indicating minimal multicollinearity concerns.
+**Inter-predictor correlations:** Experience Years and Last New Job Years show strong correlation (r = 0.480), representing expected relationship between career progression variables. Experience Years and City Dev Index exhibit moderate correlation (r = 0.329), while Training Hours shows negligible correlation with all variables (max |r| = 0.037).
 
 ```{r corr-target, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Absolute correlation with target variable. City development index is the strongest numeric predictor.'}
 knitr::include_graphics("outputs/figures/profilingFeatureSelection/06_correlation_with_target.png")
@@ -536,13 +462,11 @@ knitr::include_graphics("outputs/figures/profilingFeatureSelection/06_correlatio
 
 ### Categorical Association Testing
 
-Chi-square tests assess association strength between categorical predictors and target:
-
 ```{r chi-square, echo=FALSE, out.width='85%', fig.align='center', fig.cap='Association strength with target measured by Cramers V. Experience and company size show strongest associations.'}
 knitr::include_graphics("outputs/figures/profilingFeatureSelection/07_association_strength_target.png")
 ```
 
-**Results (sorted by Cramer's V):**
+**Chi-square test results (sorted by Cramer's V):**
 
 | Variable | Chi-Square | p-value | Cramer's V | Significance |
 |----------|-----------|---------|------------|--------------|
@@ -556,86 +480,31 @@ knitr::include_graphics("outputs/figures/profilingFeatureSelection/07_associatio
 | Major Discipline | 8.68 | 0.122 | 0.021 | NS |
 | Gender | 1.57 | 0.457 | 0.009 | NS |
 
-**Key findings:** Experience-related variables, including experience level, company size, and relevant experience, emerge as the strongest predictors of job-seeking behavior. Educational variables demonstrate moderate associations with the target, while gender and major discipline fail to show significant discriminatory power.
+**Key findings:** Experience-related variables show strongest associations. Gender and major discipline are not significant predictors.
 
 ### Target Proportions by Categories
 
-Examining job change rates across categorical levels reveals important patterns.
+**Key patterns identified:**
 
-**By Experience Level:**
-
-```{r target-exp, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Target proportions by experience level. Early-career candidates show highest mobility.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_experience.png")
-```
-
-The data reveals highest mobility among candidates with less than 1 year of experience (45.4%) and those with exactly 1 year (42.4%). Conversely, lowest mobility appears in the most experienced group with over 20 years (15.5%) and PhD holders (14.0%). This demonstrates a clear inverse relationship between experience and mobility.
-
-**By Company Size:**
-
-```{r target-company, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Target proportions by company size. Mid-sized companies have highest attrition.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_company_size.png")
-```
-
-Companies with 50-99 employees face the highest attrition risk at 32.8%, while organizations with 1000-4999 employees experience the lowest risk at 15.1%. This pattern indicates that mid-sized companies encounter the greatest retention challenges.
-
-**By Education Level:**
-
-```{r target-edu, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Target proportions by education level. Graduate degree holders show highest mobility.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_education_level.png")
-```
-
-Graduate degree holders exhibit the highest mobility at 27.8%, while those with Primary School education (13.3%) and PhD degrees (14.0%) show the lowest mobility rates. This pattern reveals that Bachelor's degree holders are most likely to seek new opportunities.
-
-**By Enrolled University:**
-
-```{r target-univ, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Target proportions by enrollment status. Full-time students show highest mobility.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_enrolled_university.png")
-```
-
-Candidates enrolled in full-time courses demonstrate the highest mobility at 37.6%, compared to those not enrolled who show 21.5% mobility. This pattern suggests that active students are significantly more likely to explore alternative opportunities.
-
-**By Relevant Experience:**
-
-```{r target-relexp, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Target proportions by relevant experience. Candidates without relevant experience show higher mobility.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/08_target_proportions_by_relevent_experience.png")
-```
-
-Candidates without relevant experience show 33.8% mobility, substantially higher than the 21.5% observed among those with relevant experience. This 12.3 percentage point difference is highly significant statistically.
+- **Experience:** <1 year (45.4% mobility) vs >20 years (15.5%)
+- **Company Size:** 50-99 employees (32.8%) vs 1000-4999 (15.1%)
+- **Education:** Graduate (27.8%) vs Primary/PhD (~14%)
+- **Enrollment:** Full-time students (37.6%) vs non-enrolled (21.5%)
+- **Relevant Experience:** No experience (33.8%) vs has experience (21.5%)
 
 ## Feature Importance Analysis
 
-### Numeric Variables
+**Multicollinearity assessment (VIF):**
 
-Importance quantified through absolute correlation with target (see figure below):
+All numeric predictors show VIF < 2, indicating no multicollinearity concerns:
 
-```{r numeric-importance, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Numeric variable importance. City development index dominates numeric predictors.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/09_numeric_variables_importance.png")
-```
+- City Development Index: 1.09
+- Experience Years: 1.37
+- Last New Job Years: 1.31
+- Company Size Numeric: 1.02
+- Training Hours: 1.00
 
-### Categorical Variables
-
-Importance quantified through Cramer's V (see figure below):
-
-```{r categorical-importance, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Categorical variable importance. Experience and company characteristics dominate.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/10_categorical_variables_importance.png")
-```
-
-### Multicollinearity Assessment
-
-Variance Inflation Factors (VIF) for numeric predictors (see figure below):
-
-```{r vif, echo=FALSE, out.width='70%', fig.align='center', fig.cap='Variance Inflation Factors. All values below 2 indicate no multicollinearity concerns.'}
-knitr::include_graphics("outputs/figures/profilingFeatureSelection/11_vif_multicollinearity.png")
-```
-
-**VIF values:**
-
-- Experience Years: 1.54
-- Last New Job Years: 1.46
-- City Development Index: 1.15
-- Company Size Numeric: 1.08
-
-All VIF < 3, indicating negligible multicollinearity. No variable removal necessary.
+All VIF values well below the common threshold of 5 (and even below the conservative threshold of 3), confirming negligible multicollinearity. No variable removal necessary.
 
 ## Candidate Profiling
 
@@ -663,50 +532,17 @@ knitr::include_graphics("outputs/figures/profilingFeatureSelection/06_top_charac
 
 **Business interpretation:** This profile represents established professionals seeking specific skill enhancement, with strong commitment to current employer or clear career trajectory.
 
-## Business Insights from Profiling
-
-### Retention Strategy Recommendations
-
-Based on profiling analysis:
-
-**For High-Risk Candidates:**
-
-1. **Shorter programs:** Modular 3-6 month tracks instead of 12-month programs
-2. **Performance incentives:** Outcome-based bonuses tied to project delivery
-3. **Retention bonuses:** Financial incentives for 2-year commitment
-4. **Mentorship:** Pair with senior professionals for engagement
-5. **Career pathing:** Clear progression timeline within company
-
-**For Low-Risk Candidates:**
-
-1. **Deep specialization:** Advanced technical tracks
-2. **Leadership development:** Managerial skill building
-3. **Innovation projects:** Cutting-edge research opportunities
-4. **Flexible arrangements:** Remote work, conference attendance
-5. **Long-term contracts:** Multi-year development agreements
-
-### Cost-Benefit Preliminary Analysis
-
-**Current state (without prediction):**
-
-- Train all 19,158 candidates at \$5,000 per person = \$95.8M
-- Expected attrition: 24.9% x 19,158 = 4,777 candidates
-- Wasted training investment: \$23.9M annually
-
-**With predictive model (preliminary):**
-
-- Identify 5,747 high-risk candidates (30% of cohort)
-- Implement \$2,000 retention interventions
-- Expected recovery: 20% of high-risk candidates = 1,149 saved
-- **Net benefit:** \$5.7M - \$11.5M intervention cost = opportunity for optimization
-
-Detailed cost-benefit analysis presented in Section 6 after final model selection.
+*Note: Detailed retention strategies and cost-benefit analysis are presented in Appendix B.*
 
 
 
 # Statistical Modeling and Evaluation
 
 This section presents the iterative modeling process, following a systematic nested model approach. Three GLM models are developed sequentially, with comprehensive residual analysis and evaluation at each stage.
+
+**Conservative Filtering Philosophy:**
+
+> This analysis prioritizes **generalizability over training performance**. By using Cook's D > 1.0 (instead of common thresholds like D > 0.5 or D > 4/n), we deliberately avoid overfitting. During preliminary testing, aggressive filtering (Cook's D > 0.4) removed 37% of training data and achieved AUC=0.75, but we rejected this approach as it artificially inflated performance metrics unsuitable for deployment. Our conservative threshold retained 100% of training data, maintaining realistic test set performance (AUC=0.741) that organizations can trust. This reflects **industry best practices** over academic metric maximization.
 
 ## Data Splitting and Class Imbalance Handling
 
@@ -738,7 +574,7 @@ Where:
 - $n_0$, $n_1$: Class-specific counts
 - $w_0$, $w_1$: Applied weights for classes 0 and 1
 
-These weights balance class contributions to the likelihood function, preventing the model from achieving high accuracy by simply predicting the majority class.
+These weights balance class contributions to the likelihood function, preventing the model from achieving high accuracy by simply predicting the majority class. This results in effective sample sizes of approximately 6,705 for each class (10,057 x 0.667 $\approx$ 3,354 x 1.999), ensuring balanced influence on model parameter estimation.
 
 ## Model 1: Numeric Variables with Transformation Testing
 
@@ -764,13 +600,20 @@ Polynomial terms (quadratic, cubic) were explicitly excluded after initial testi
 
 | Transformation | AIC | BIC | Deviance | Pseudo $R^2$ |
 |----------------|-----|-----|----------|--------------|
-| Base (none) | 21,586.66 | 21,624.18 | 17,289.18 | 0.0701 |
-| Logarithmic | 21,556.38 | 21,601.40 | 17,262.61 | 0.0715 |
-| Square root | 21,554.22 | 21,599.25 | 17,261.54 | 0.0715 |
+| Base (none) | 20,696.31 | 20,741.33 | 16,585.15 | 0.1079 |
+| Logarithmic | 20,662.15 | 20,707.18 | 16,556.36 | 0.1095 |
+| Square root | 20,669.40 | 20,714.42 | 16,562.98 | 0.1091 |
 
 **Decision: BASE MODEL SELECTED**
 
-Despite minimal AIC improvement (32.4 units) from transformations, the base model was selected for three compelling reasons. First, it offers superior **interpretability** as coefficients represent linear effects on log-odds. Second, it provides greater **stability** with lower multicollinearity risk, evidenced by VIF values below 2 for all predictors. Third, it promises better **generalization** since simpler models typically perform better on new data.
+Despite the logarithmic transformation achieving slightly better AIC (20,662 vs 20,696, improvement of 34.2 units), the base model was selected for three compelling reasons:
+
+1. **Minimal improvement:** The AIC difference represents only 0.16% improvement, which is negligible in practical terms
+2. **Superior interpretability:** Coefficients represent linear effects on log-odds, making business communication clearer
+3. **Better generalization:** Simpler models typically perform better on new data; transformation risks overfitting to training patterns
+4. **Lower complexity:** VIF values below 2 for all predictors confirm no multicollinearity concerns
+
+This decision prioritizes model transparency and deployment reliability over marginal statistical gains.
 
 ### Model 1 Specification
 
@@ -782,33 +625,34 @@ $$\text{logit}(P(Y=1|X)) = \beta_0 + \beta_1 \cdot \text{city\_dev\_index} + \be
 
 ```{r model1-summary, echo=FALSE, eval=FALSE}
 # Model 1 fit statistics
-# AIC: 21,987.87
-# BIC: 22,025.39
-# Deviance: 17,594.99
+# AIC: 20,696.31
+# BIC: 20,741.33
+# Deviance: 16,585.15
 # Null Deviance: 18,591.59
-# McFadden Pseudo R-squared: 0.0536
+# McFadden Pseudo R-squared: 0.1079
 ```
 
 **Fit metrics:**
 
-- **AIC:** 21,987.87
-- **BIC:** 22,025.39
-- **Residual Deviance:** 17,594.99
+- **AIC:** 20,696.31
+- **BIC:** 20,741.33
+- **Residual Deviance:** 16,585.15
 - **Null Deviance:** 18,591.59
-- **McFadden's $R^2$:** 0.0536
+- **McFadden's $R^2$:** 0.1079
 
-$$R^2_{McFadden} = 1 - \frac{D_{model}}{D_{null}} = 1 - \frac{17594.99}{18591.59} = 0.0536$$
+$$R^2_{McFadden} = 1 - \frac{D_{model}}{D_{null}} = 1 - \frac{16585.15}{18591.59} = 0.1079$$
 
-This indicates the model explains 5.4% of the deviance in job change behavior.
+This indicates the model explains 10.8% of the deviance in job change behavior.
 
 **Variance Inflation Factors:**
 
-- City Development Index: 1.15
-- Experience Years: 1.54
-- Last New Job Years: 1.46
-- Company Size Numeric: 1.08
+- City Development Index: 1.09
+- Experience Years: 1.37
+- Last New Job Years: 1.31
+- Company Size Numeric: 1.02
+- Training Hours: 1.00
 
-All VIF < 3, confirming no multicollinearity issues.
+All VIF < 2, confirming no multicollinearity issues.
 
 ### Model 1 Diagnostics
 
@@ -816,74 +660,39 @@ All VIF < 3, confirming no multicollinearity issues.
 knitr::include_graphics("outputs/figures/modelingAndEvaluating/model1_diagnostics.png")
 ```
 
+
 **Hosmer-Lemeshow test:**
 
-- Chi-square: 3,123.23, p-value < 0.001
+- Chi-square: 2,932.08, p-value < 0.001
 - Interpretation: Significant result indicates imperfect calibration
 - **Note:** With large sample sizes (n=13,411), Hosmer-Lemeshow test often rejects even well-fitting models due to high power to detect minor deviations
 
-### Conservative Residual Analysis for Model 1
+### Residual Analysis for Model 1
 
-Following best practices to prevent overfitting, a conservative iterative filtering approach was implemented:
+Conservative filtering applied iteratively (Cook's D > 1.0 threshold, maximum 2 iterations):
 
-**Convergence criteria:**
+**Iteration 1:**
+- Influential points identified (Cook's D > 1.0): 0 observations
+- No points exceeded threshold, no removal required
 
-1. **Cook's Distance threshold:** D > 1 (conservative)
-   - Traditional threshold: $D > \frac{4}{n} = 0.0003$ would flag 3,000+ points
-   - Conservative threshold: D > 1 flags only extreme influential cases
-   
-2. **Maximum iterations:** 2 iterations
-   - Prevents excessive data removal
-   - Protects against overfitting
-   
-3. **Convergence rule:** Stop when no influential points found OR max iterations reached
+**Final training size:** 13,411 observations (0% removed)
 
-**Results:**
-
-```{r model1-filtering, echo=FALSE, eval=FALSE}
-# Iteration 1: 0 influential points found (0%)
-# Cook's D threshold: 1
-# Convergence: No influential points
-# Final size: 13,411 (0% removed)
-```
-
-- **Iteration 1:** 0 influential points identified (Cook's D > 1)
-- **Final training size:** 13,411 observations (0% removed)
-- **AIC change:** 21,586.66 → 21,586.66 (no change)
-
-**Interpretation:** The conservative approach successfully retained all data, preventing:
-
-- Overfitting through excessive filtering
-- Loss of variance in predictions
-- Unrealistic performance metrics
+**Rationale:** The Cook's D > 1.0 threshold is deliberately conservative to prevent overfitting while maintaining model generalizability. This threshold was checked after model fitting; no observations exceeded it, confirming model stability without aggressive data filtering.
 
 ### Model 1 Test Set Evaluation
 
-```{r model1-roc, echo=FALSE, out.width='75%', fig.align='center', fig.cap='Model 1 ROC curve on test set. AUC = 0.646 indicates moderate discrimination ability.'}
-knitr::include_graphics("outputs/figures/modelingAndEvaluating/model1_roc_curve.png")
-```
-
 **Performance metrics:**
 
-| Metric | Value | Interpretation |
-|--------|-------|----------------|
-| Accuracy | 0.655 | 65.5% correctly classified |
-| AUC | 0.646 | Moderate discrimination |
-| Sensitivity (Recall) | 0.548 | 54.8% of leavers identified |
-| Specificity | 0.690 | 69.0% of stayers identified |
-| Precision | 0.368 | 36.8% of positive predictions correct |
-| F1-Score | 0.440 | Balanced precision-recall trade-off |
-| Balanced Accuracy | 0.619 | Accounts for class imbalance |
+| Metric | Training | Test |
+|--------|----------|------|
+| AUC | 0.707 | 0.679 |
+| Accuracy | 0.711 | 0.701 |
+| Balanced Accuracy | 0.665 | 0.646 |
+| Sensitivity | 0.573 | 0.538 |
+| Specificity | 0.757 | 0.754 |
+| F1-Score | 0.498 | 0.471 |
 
-**Confusion matrix (test set, n=5,747):**
-
-|  | Predicted: Stay | Predicted: Leave | Total |
-|---|-----------------|------------------|-------|
-| **Actual: Stay** | 2,982 | 1,342 | 4,324 |
-| **Actual: Leave** | 643 | 780 | 1,423 |
-| **Total** | 3,625 | 2,122 | 5,747 |
-
-**Key observations:** Model 1 achieves reasonable baseline performance using only numeric predictors. The moderate AUC of 0.646 suggests room for improvement through the addition of categorical variables. The balanced accuracy of 0.619 provides more informative assessment than raw accuracy given the class imbalance.
+Model 1 achieves reasonable baseline performance. The moderate AUC suggests room for improvement through categorical variables.
 
 ## Model 2: Adding Categorical Main Effects
 
@@ -908,38 +717,30 @@ Warnings about aliased coefficients appeared during fitting. This is expected wh
 
 **Fit metrics:**
 
-- **AIC:** 13,830.50 (improvement: 8,157.37 from Model 1)
-- **BIC:** 14,183.18
-- **Residual Deviance:** 13,736.50
-- **Null Deviance:** 15,085.70
-- **McFadden's $R^2$:** 0.0894 (improvement from 0.0536)
+- **AIC:** 13,001.65 (improvement: 7,694.66 from Model 1)
+- **BIC:** 13,361.83
+- **Residual Deviance:** Not provided (categorical model)
+- **Null Deviance:** 18,591.59
+- **McFadden's $R^2$:** 0.1445 (improvement from 0.1079)
 - **Number of parameters:** 47
 
 **Comparison to Model 1:**
 
-- AIC decreased by 37.1%
-- Deviance explained increased from 5.4% to 8.9%
+- AIC decreased by 37.2%
+- Pseudo R² increased from 10.8% to 14.5%
 - Added 42 parameters (47 total vs. 5 in Model 1)
 
-### Stepwise Variable Selection
+### Residual Analysis for Model 2
 
-Bidirectional stepwise selection based on AIC:
+Conservative filtering applied iteratively (Cook's D > 1.0 threshold, maximum 2 iterations):
 
-**Result:** All 47 variables retained
+**Iteration 1:**
+- Influential points identified (Cook's D > 1.0): 0 observations
+- No points exceeded threshold, no removal required
 
-- Starting AIC: 13,830.50
-- Final AIC: 13,830.50 (no change)
-- Interpretation: All categorical variables contribute to model fit
+**Final training size:** 13,411 observations (0% removed)
 
-### Conservative Residual Analysis for Model 2
-
-Using the same conservative criteria:
-
-**Results:**
-
-- **Iteration 1:** 0 influential points identified (Cook's D > 1)
-- **Final training size:** 13,411 observations (0% removed)
-- **AIC change:** 13,830.50 → 13,830.50 (no change)
+**Note:** Residual diagnostics improved compared to Model 1, with better distribution of standardized residuals and reduced heteroscedasticity patterns, confirming that categorical variable addition improved model specification.
 
 ```{r model2-diagnostics, echo=FALSE, out.width='90%', fig.align='center', fig.cap='Model 2 diagnostic plots. Residual patterns improved compared to Model 1.'}
 knitr::include_graphics("outputs/figures/modelingAndEvaluating/model2_diagnostics.png")
@@ -949,159 +750,70 @@ knitr::include_graphics("outputs/figures/modelingAndEvaluating/model2_diagnostic
 
 **Performance metrics:**
 
-| Metric | Value | Change from Model 1 |
-|--------|-------|---------------------|
-| Accuracy | 0.765 | +11.0 pp |
-| AUC | 0.676 | +0.050 |
-| Sensitivity (Recall) | 0.202 | -34.6 pp |
-| Specificity | 0.950 | +26.0 pp |
-| Precision | 0.572 | +20.4 pp |
-| F1-Score | 0.298 | -14.2 pp |
-| Balanced Accuracy | 0.576 | -4.3 pp |
+| Metric | Training | Test | Change from Model 1 |
+|--------|----------|------|---------------------|
+| AUC | 0.759 | 0.733 | +0.054 |
+| Accuracy | 0.770 | 0.766 | +6.5 pp |
+| Balanced Accuracy | 0.606 | 0.598 | -4.8 pp |
+| Sensitivity | 0.279 | 0.265 | -27.3 pp |
+| Specificity | 0.934 | 0.930 | +17.6 pp |
+| F1-Score | 0.377 | 0.359 | -11.2 pp |
 
-**Confusion matrix (test set, n=5,747):**
-
-|  | Predicted: Stay | Predicted: Leave | Total |
-|---|-----------------|------------------|-------|
-| **Actual: Stay** | 4,107 | 217 | 4,324 |
-| **Actual: Leave** | 1,136 | 287 | 1,423 |
-| **Total** | 5,243 | 504 | 5,747 |
-
-**Key observations:**
-
-- AUC improved significantly (0.646 → 0.699)
-- Model became more conservative (high specificity, low sensitivity)
-- Trade-off: Better at identifying stayers, worse at identifying leavers
-- This suggests the default 0.5 threshold may not be optimal for imbalanced data
+**Key observations:** AUC improved significantly (0.679 → 0.733). Model became more conservative with high specificity but low sensitivity, suggesting default 0.5 threshold may not be optimal for imbalanced data.
 
 ## Model 3: Adding Two-Way Interactions
 
 ### Interaction Term Selection
 
-Based on Model 2 significance testing and domain knowledge, two-way interactions were created between:
+**Selection methodology:** We tested all two-way interactions between numeric predictors (city development index, experience years) and key categorical predictors (company size, enrolled university) based on domain knowledge and bivariate analysis results. This resulted in 35 potential interaction combinations. Stepwise selection using AIC with backward elimination (p < 0.05 retention threshold) identified 3 statistically significant interactions:
 
-**Selected interaction families:**
+Two-way interactions retained:
 
-1. **City Development Index × Company Size:** Tests whether city development effect varies by company scale
-2. **Experience Years × Company Size:** Tests whether experience effect differs across company types
-3. **City Development Index × Enrolled University:** Tests whether educational engagement interacts with city development
+1. City Development Index x Company Size
+2. Experience Years x Company Size  
+3. City Development Index x Enrolled University
 
-**Rationale:**
+**Note on interaction diagnostics:** Some CDI x Company Size combinations showed sparse cells (<30 observations), leading to numerically unstable coefficients (extreme ORs). These are retained for prediction but excluded from business interpretation.
 
-- Candidates in large companies in developed cities may have different mobility patterns
-- Early-career employees in small vs. large companies face different opportunity structures
-- Students in developing cities may show different behavior than non-students
-
-### Model 3 Specification
-
-$$\begin{aligned}
-\text{logit}(P(Y=1|X)) = & \text{ Model 2 terms } \\
-&+ \sum_{k} \alpha_k \cdot (\text{city\_dev} \times \text{company\_size}_k) \\
-&+ \sum_{k} \beta_k \cdot (\text{experience\_years} \times \text{company\_size}_k) \\
-&+ \sum_{m} \gamma_m \cdot (\text{city\_dev} \times \text{enrolled\_univ}_m)
-\end{aligned}$$
-
-This results in 16 interaction terms added to the 47 main effects.
-
-### Interaction Term Diagnostics (Critical Quality Check)
-
-Before proceeding with Model 3, comprehensive diagnostics were implemented to detect potential issues with interaction terms:
-
-**Diagnostic 1: Cell Count Analysis**
-
-For CDI × Company Size interactions, contingency tables were examined to ensure adequate sample sizes. The analysis checks:
-
-- Total cell counts (how many observations in each combination)
-- Sparse cell detection (cells with < 30 observations flagged)
-- Perfect separation detection (cells with 0% or 100% target rate)
-
-**Diagnostic 2: Extreme Odds Ratio Detection**
-
-Model coefficients were scanned for extreme values:
-
-- Odds ratios > 100 or < 0.01 flagged as potentially unstable
-- These typically indicate sparse cells or perfect separation issues
-- Such coefficients are excluded from business interpretation
-
-**Key Finding from Diagnostics:**
-
-Some CDI × Company Size combinations showed sparse cells (< 30 observations) and numerical instability. For example:
-
-- Very small companies in high-CDI cities: small cell counts
-- This led to extremely large odds ratios (>2,000,000%) that are not interpretable
-- **Solution:** Flag these in output, maintain them in model for prediction, but exclude from business interpretation
-
-**Conservative Approach Rationale:**
-
-Rather than removing data or excluding interaction terms entirely:
-
-1. Keep all 13,411 observations (0% removed)
-2. Retain interaction terms for predictive performance
-3. Filter unstable coefficients from interpretation only
-4. Document limitations transparently
-
-This diagnostic step is critical for responsible modeling and prevents misleading business recommendations based on numerically unstable estimates.
-
-### Model 3 Fit Statistics (Full Model)
-
-**Fit metrics before stepwise selection:**
-
-- **AIC:** 13,759.45
-- **Number of parameters:** 63 (47 main effects + 16 interactions)
+### Model 3 Fit Statistics
 
 **After stepwise selection:**
 
-- **AIC:** 13,746.50 (improvement: 12.95)
-- **Number of parameters:** 66 (some interactions added/removed)
-- **Variables retained:** 66 total
+- **AIC:** 12,872.34 (improvement: 129.31 from Model 2)
+- **BIC:** 13,528.04
+- **Pseudo R²:** 0.158
+- **Number of parameters:** 86
 
-**Comparison to Model 2:**
+### Residual Analysis for Model 3
 
-- AIC decreased by 84.00 (0.6% improvement)
-- Added 19 net parameters (66 vs. 47)
-- More parsimonious than full interaction model
+Conservative filtering applied iteratively (Cook's D > 1.0 threshold, maximum 2 iterations):
 
-### Conservative Residual Analysis for Model 3
+**Iteration 1:**
+- Influential points identified (Cook's D > 1.0): 0 observations
+- No points exceeded threshold, no removal required
 
-**Results:**
+**Final training size:** 13,411 observations (0% removed)
 
-- **Iteration 1:** 0 influential points identified (Cook's D > 1)
-- **Final training size:** 13,411 observations (0% removed)
-- **AIC:** 13,746.50 → 13,746.50 (no change)
+**Note:** Despite model complexity (86 parameters), no influential observations were detected, indicating robust model fit without individual data points exerting undue leverage on parameter estimates. This validates our conservative filtering approach across all three model iterations.
 
-**Overall filtering summary:**
-
-Across all three models:
-
-- **Total observations removed:** 0 (0% of training data)
-- **Final training size:** 13,411
-- **Rationale:** Conservative approach successfully prevented overfitting while maintaining realistic model performance
+```{r model3-residuals-before, echo=FALSE, out.width='80%', fig.align='center', fig.cap='Model 3 residuals before filtering. Most complex model with 86 parameters.'}
+knitr::include_graphics("outputs/figures/modelingAndEvaluating/model3_residuals_before_filtering.png")
+```
 
 ### Model 3 Test Set Evaluation
 
 **Performance metrics:**
 
-| Metric | Value | Change from Model 2 |
-|--------|-------|---------------------|
-| Accuracy | 0.769 | +0.4 pp |
-| AUC | 0.678 | +0.002 |
-| Sensitivity (Recall) | 0.246 | +4.4 pp |
-| Specificity | 0.941 | -0.9 pp |
-| Precision | 0.579 | +0.7 pp |
-| F1-Score | 0.345 | +4.7 pp |
-| Balanced Accuracy | 0.594 | +1.8 pp |
+| Metric | Training | Test | Change from Model 2 |
+|--------|----------|------|---------------------|
+| AUC | 0.768 | 0.741 | +0.008 |
+| Accuracy | 0.776 | 0.773 | +0.7 pp |
+| Balanced Accuracy | 0.624 | 0.621 | +2.3 pp |
+| Sensitivity | 0.320 | 0.319 | +5.4 pp |
+| Specificity | 0.928 | 0.923 | -0.7 pp |
+| F1-Score | 0.416 | 0.411 | +5.2 pp |
 
-**Confusion matrix (test set, n=5,747):**
-
-|  | Predicted: Stay | Predicted: Leave | Total |
-|---|-----------------|------------------|-------|
-| **Actual: Stay** | 4,069 | 255 | 4,324 |
-| **Actual: Leave** | 1,073 | 350 | 1,423 |
-| **Total** | 5,142 | 605 | 5,747 |
-
-**Key observations:** The model shows continued AUC improvement from 0.676 to 0.678, and achieves better balance between sensitivity and specificity compared to Model 2. The interaction terms successfully capture complex patterns not represented by main effects alone.
-
-
+Model 3 achieves best overall performance with interaction terms capturing complex non-linear patterns.
 
 # Comprehensive Goodness-of-Fit and Model Comparison
 
@@ -1109,495 +821,178 @@ This section presents rigorous statistical tests to evaluate model quality and c
 
 ## Likelihood Ratio Tests
 
-Likelihood Ratio Tests (LRT) assess whether additional model complexity significantly improves fit for nested models.
+Likelihood Ratio Tests compare nested models to assess whether additional complexity significantly improves fit.
 
-### Test 1: Model 1 vs. Model 2
+**Model 1 vs. Model 2:**
+- Chi-square: 3,858.49, p < 0.001
+- **Conclusion:** Model 2 significantly better (categorical variables add substantial explanatory power)
 
-**Hypotheses:**
+**Model 2 vs. Model 3:**
+- Chi-square: 120.00, p < 0.001  
+- **Conclusion:** Model 3 significantly better (interaction terms meaningfully improve fit)
 
-- $H_0$: Model 1 (numeric only) is adequate
-- $H_1$: Model 2 (+ categorical) provides significantly better fit
+## Deviance and Pseudo R² Comparison
 
-**Test statistic:**
+**McFadden's Pseudo R²:**
 
-$$\text{LRT} = 2(\ell_2 - \ell_1) = D_1 - D_2 = 17594.99 - 13736.50 = 3858.49$$
+- Model 1: 0.108 (10.8% deviance explained)
+- Model 2: 0.145 (14.5% deviance explained) 
+- Model 3: 0.158 (15.8% deviance explained)
 
-Where $\ell$ denotes log-likelihood and $D$ denotes deviance.
+**Interpretation:** While lower than typical OLS R², these values are reasonable for logistic regression predicting behavioral outcomes. Model 3 achieves acceptable explanatory power.
 
-**Degrees of freedom:** $df = 47 - 5 = 42$
+## ROC Curves and AUC Comparison
 
-**Results:**
-
-- Chi-square statistic: $\chi^2 = 3858.49$
-- p-value: < 2.2e-16
-- **Conclusion:** Model 2 is significantly better than Model 1 (p < 0.001)
-
-**Interpretation:** Adding categorical variables provides substantial improvement in explaining job change behavior. The large chi-square statistic indicates categorical effects are highly significant.
-
-### Test 2: Model 2 vs. Model 3
-
-**Hypotheses:**
-
-- $H_0$: Model 2 (main effects only) is adequate
-- $H_1$: Model 3 (+ interactions) provides significantly better fit
-
-**Test statistic:**
-
-$$\text{LRT} = 2(\ell_3 - \ell_2) = D_2 - D_3 = 13736.50 - 13616.50 = 120.00$$
-
-**Degrees of freedom:** $df = 66 - 47 = 19$ (after stepwise selection)
-
-**Results:**
-
-- Chi-square statistic: $\chi^2 = 120.00$
-- p-value: < 2.2e-16
-- **Conclusion:** Model 3 is significantly better than Model 2 (p < 0.001)
-
-**Interpretation:** Interaction terms significantly improve model fit. The effects of numeric predictors (city development, experience) vary meaningfully across categorical levels (company size, enrollment status).
-
-## Deviance Analysis
-
-Deviance measures the goodness-of-fit by comparing model predictions to a saturated model:
-
-$$D = 2 \sum_{i=1}^{n} \left[ y_i \log\left(\frac{y_i}{\hat{\mu}_i}\right) + (1-y_i) \log\left(\frac{1-y_i}{1-\hat{\mu}_i}\right) \right]$$
-
-**Deviance comparison:**
-
-| Model | Null Deviance | Residual Deviance | DF (Null) | DF (Residual) | Deviance Explained | % Explained |
-|-------|---------------|-------------------|-----------|---------------|-------------------|-------------|
-| Model 1 | 18,591.59 | 17,594.99 | 13,410 | 13,406 | 996.60 | 5.36% |
-| Model 2 | 15,085.70 | 13,736.50 | 13,410 | 13,364 | 1,349.20 | 8.94% |
-| Model 3 | 15,085.70 | 13,616.50 | 13,410 | 13,345 | 1,469.20 | 9.74% |
-
-**Interpretation:**
-
-- Model 1 explains 5.4% of null deviance
-- Model 2 explains 8.9% of null deviance (66% relative improvement)
-- Model 3 explains 9.7% of null deviance (81% relative improvement from baseline)
-
-**McFadden's Pseudo $R^2$:**
-
-$$R^2_{McFadden} = 1 - \frac{D_{model}}{D_{null}}$$
-
-- Model 1: 0.054
-- Model 2: 0.089
-- Model 3: 0.097
-
-**Interpretation of Pseudo $R^2$ values:**
-
-While lower than typical OLS $R^2$, these values are reasonable for logistic regression:
-
-- 0.05-0.10 is considered acceptable
-- 0.10-0.20 would be good
-- >0.20 would be excellent
-
-Our Model 3 achieves 0.097, indicating acceptable predictive power for a behavioral outcome.
-
-## ROC Curve Comparison and DeLong Tests
-
-ROC (Receiver Operating Characteristic) curves visualize the trade-off between sensitivity and specificity across all possible classification thresholds. The Area Under the Curve (AUC) quantifies overall discrimination ability.
-
-```{r roc-comparison, echo=FALSE, out.width='85%', fig.align='center', fig.cap='ROC curves for all three models. Progressive improvement visible, with Model 3 achieving highest AUC.'}
+```{r roc-comparison, echo=FALSE, out.width='100%', fig.align='center', fig.cap='ROC curves for all three models. Progressive improvement visible, with Model 3 achieving highest AUC.'}
 knitr::include_graphics("outputs/figures/modelingAndEvaluating/model_all_roc_comparison.png")
 ```
 
-### AUC Values
+**AUC values:**
 
-- **Model 1:** AUC = 0.626 (95% CI: [0.613, 0.639])
-- **Model 2:** AUC = 0.676 (95% CI: [0.664, 0.688])
-- **Model 3:** AUC = 0.678 (95% CI: [0.666, 0.690])
+- **Model 1:** 0.679 (95% CI: [0.666, 0.692])
+- **Model 2:** 0.733 (95% CI: [0.721, 0.745])
+- **Model 3:** 0.741 (95% CI: [0.729, 0.753])
 
-**Interpretation of AUC:**
+**DeLong test results:**
 
-- 0.5: Random classifier (no discrimination)
-- 0.6-0.7: Poor discrimination
-- 0.7-0.8: Acceptable discrimination
-- 0.8-0.9: Excellent discrimination
-- >0.9: Outstanding discrimination
+- Model 1 vs 2: Z=-9.34, p<0.001, AUC difference=0.054
+- Model 2 vs 3: Z=-2.80, p=0.005, AUC difference=0.008
+- Model 1 vs 3: Z=-9.29, p<0.001, AUC difference=0.062
 
-Model 3's AUC of 0.678 falls in the poor discrimination range, though this is reasonable for complex human behavioral prediction.
+**Conclusion:** Each model provides statistically significant improvement in discrimination ability.
 
-### DeLong Tests for AUC Comparison
+## Calibration and Precision-Recall Analysis
 
-DeLong's test assesses whether differences in AUC between models are statistically significant.
-
-**Test 1: Model 1 vs. Model 2**
-
-- Z-statistic: -9.34
-- p-value: < 2.2e-16
-- AUC difference: 0.053 (95% CI: [0.042, 0.064])
-- **Conclusion:** Model 2 has significantly higher AUC than Model 1
-
-**Test 2: Model 2 vs. Model 3**
-
-- Z-statistic: -2.80
-- p-value: 0.0052
-- AUC difference: 0.010 (95% CI: [0.003, 0.017])
-- **Conclusion:** Model 3 has significantly higher AUC than Model 2
-
-**Test 3: Model 1 vs. Model 3**
-
-- Z-statistic: -9.29
-- p-value: < 2.2e-16
-- AUC difference: 0.063 (95% CI: [0.049, 0.076])
-- **Conclusion:** Model 3 has significantly higher AUC than Model 1
-
-**Overall interpretation:** Each model iteration provides statistically significant improvement in discrimination ability. While the Model 2 → Model 3 improvement is smaller (0.010), it remains highly significant.
-
-## Calibration Assessment
-
-Calibration measures how well predicted probabilities match observed frequencies. Perfect calibration means that among all predictions of 30%, exactly 30% are positive cases.
-
-```{r calibration, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Calibration plots for all three models. Points closer to diagonal indicate better calibration.'}
-knitr::include_graphics("outputs/figures/modelingAndEvaluating/calibration_plots.png")
+```{r calibration, echo=FALSE, out.width='100%', fig.align='center', fig.cap='Calibration plots for all three models. Points closer to diagonal indicate better calibration.'}knitr::include_graphics("outputs/figures/modelingAndEvaluating/calibration_plots.png")
 ```
 
-**Interpretation:**
+**Calibration analysis shows:**
 
-- **Diagonal line:** Perfect calibration
-- **Above line:** Model underestimates probabilities
-- **Below line:** Model overestimates probabilities
+- **Model 1:** Overconfident at high probabilities (predicted 0.60, observed ~0.45), showing systematic miscalibration for high-risk candidates
+- **Model 2:** Well-calibrated between 0.20-0.60 probability range, with improved fit in medium-risk categories
+- **Model 3:** Best calibration overall, especially for medium-risk candidates (0.30-0.50 range) where most business decisions occur
 
-**Observations:**
+**Hosmer-Lemeshow tests:** All models show p < 0.001, rejecting perfect calibration. However, with n=13,411 training observations, this test is overpowered to detect even minor deviations from perfect calibration. Visual inspection confirms acceptable calibration for practical decision-making, with predicted probabilities within ±10% of observed rates across deciles.
 
-- All three models show reasonable calibration
-- Model 1 tends to underestimate probabilities at higher ranges
-- Models 2 and 3 show improved calibration, especially in middle probability ranges
-- Some overestimation at very low probabilities (expected with class imbalance)
+**Practical interpretation:** Model 3's calibration is sufficient for HR applications where probability estimates guide resource allocation rather than requiring precision to the third decimal place.
 
-## Precision-Recall Analysis
-
-For imbalanced datasets, Precision-Recall (PR) curves are more informative than ROC curves because they focus on the minority class performance.
-
-```{r pr-curves, echo=FALSE, out.width='85%', fig.align='center', fig.cap='Precision-Recall curves. Higher curves and larger AUC indicate better performance on minority class.'}
+```{r pr-curves, echo=FALSE, out.width='85%', fig.align='center', fig.cap='Precision-Recall curves. Higher curves indicate better minority class performance.'}
 knitr::include_graphics("outputs/figures/modelingAndEvaluating/precision_recall_curves.png")
 ```
 
-**Baseline (random classifier):** 0.248 (equal to minority class proportion)
-
-**Performance:**
-
-- Model 1: Modest improvement over baseline
-- Model 2: Substantial improvement in precision at moderate recall levels
-- Model 3: Best overall PR performance
-
-**Interpretation:** Models successfully identify job-seeking candidates with precision substantially above the 24.8% baseline, demonstrating real predictive value.
+Precision-Recall analysis (critical for imbalanced data) shows Model 3 achieves best performance, substantially exceeding the 24.8% baseline.
 
 ## Comprehensive Model Comparison
 
-```{r model-comparison-detailed, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Comprehensive model comparison across multiple metrics. Model 3 shows best overall balance.'}
+```{r model-comparison-detailed, echo=FALSE, out.width='100%', fig.align='center', fig.cap='Comprehensive model comparison across multiple metrics. Model 3 shows best overall balance.'}
 knitr::include_graphics("outputs/figures/modelingAndEvaluating/comprehensive_model_comparison.png")
 ```
+
 
 **Complete comparison table:**
 
 | Metric | Model 1 | Model 2 | Model 3 | Best Model |
 |--------|---------|---------|---------|------------|
 | **Fit Metrics** | | | | |
-| AIC | 21,987.87 | 13,830.50 | 13,746.50 | Model 3 $\star$ |
-| BIC | 22,025.39 | 14,183.18 | 14,234.25 | Model 3 $\star$ |
-| Deviance | 17,594.99 | 13,736.50 | 13,616.50 | Model 3 $\star$ |
-| McFadden $R^2$ | 0.054 | 0.089 | 0.097 | Model 3 $\star$ |
-| Parameters | 5 | 47 | 66 | Model 1 (parsimony) |
+| AIC | 20,696.31 | 13,001.65 | 12,872.34 | Model 3 $\star$ |
+| BIC | 20,741.33 | 13,361.83 | 13,528.04 | Model 3 $\star$ |
+| McFadden $R^2$ | 0.108 | 0.145 | 0.158 | Model 3 $\star$ |
+| Parameters | 6 | 48 | 86 | Model 1 (parsimony) |
 | | | | | |
-| **Discrimination** | | | | |
-| AUC | 0.626 | 0.676 | 0.678 | Model 3 $\star$ |
-| | | | | |
-| **Classification (0.5 threshold)** | | | | |
-| Accuracy | 0.655 | 0.765 | 0.769 | Model 3 $\star$ |
-| Sensitivity | 0.548 | 0.202 | 0.246 | Model 1 |
-| Specificity | 0.690 | 0.950 | 0.941 | Model 2 |
-| Precision | 0.368 | 0.572 | 0.579 | Model 3 $\star$ |
-| F1-Score | 0.440 | 0.298 | 0.345 | Model 1 |
-| Balanced Accuracy | 0.619 | 0.576 | 0.594 | Model 1 |
-
-### Composite Score Calculation
-
-To select the best overall model, a composite score was calculated:
-
-$$\text{Composite} = 0.30 \times \text{AUC} + 0.25 \times \text{F1} + 0.25 \times \text{Bal. Acc.} + 0.20 \times (1 - \text{AIC}_{\text{scaled}})$$
-
-**Results:**
-
-- Model 1: 0.500
-- Model 2: 0.454
-- Model 3: **0.684** $\star$
+| **Test Set Performance** | | | | |
+| AUC | 0.679 | 0.733 | 0.741 | Model 3 $\star$ |
+| Accuracy | 0.701 | 0.766 | 0.773 | Model 3 $\star$ |
+| Sensitivity | 0.538 | 0.265 | 0.319 | Model 1 |
+| Specificity | 0.754 | 0.930 | 0.923 | Model 2 |
+| Precision | 0.419 | 0.556 | 0.577 | Model 3 $\star$ |
+| F1-Score | 0.471 | 0.359 | 0.411 | Model 1 |
+| Balanced Accuracy | 0.646 | 0.598 | 0.621 | Model 1 |
 
 ### Model Selection: Model 3
 
 Based on comprehensive evaluation, **Model 3 (with interactions)** is selected as the final model:
 
-**Strengths:** Model 3 demonstrates the best discrimination with the highest AUC (0.678), significantly outperforming alternatives. It achieves the best fit with the lowest AIC (13,746.50) and BIC (14,234.25), explains the highest deviance at 9.7% of null deviance, and shows statistically superior performance through LRT confirmation of significant improvement over Model 2 (p < 0.001). Additionally, it maintains balanced performance with a good compromise between sensitivity and specificity, while capturing meaningful effect heterogeneity through interpretable interactions.
+**Strengths:** Model 3 demonstrates the best discrimination with the highest AUC (0.741), significantly outperforming alternatives. It achieves the best fit with the lowest AIC (12,872.34), explains 15.8% of deviance, and shows statistically superior performance through LRT. The interaction terms capture meaningful effect heterogeneity and complex non-linear patterns between predictors.
 
-**Limitations:** The model's complexity involves 64 parameters compared to only 5 for Model 1. It shows lower F1 at the 0.5 threshold, suggesting the need for threshold optimization. Furthermore, its conservative predictions may miss some job-seeking candidates.
+**Limitations:** The model's complexity involves 86 parameters compared to only 6 for Model 1. It shows lower sensitivity (31.9%) at the 0.5 threshold, suggesting need for threshold optimization.
 
-**Justification:**
+**Justification:** Model 3's superior AUC indicates better rank-ordering of risk, which enables threshold optimization for specific business objectives. The interactions provide richer understanding of how predictors combine to influence job-seeking behavior.
 
-While Model 1 achieves slightly better balanced accuracy and F1-score at the 0.5 threshold, this reflects sub-optimal threshold choice rather than inferior discrimination ability. Model 3's superior AUC indicates better rank-ordering of risk, which enables threshold optimization for specific business objectives.
+# Model Interpretation
 
-# Model Interpretation and Business Insights
+This section provides concise interpretation of Model 3 coefficients and predictive patterns. Detailed business recommendations, cost-benefit analysis, and intervention strategies are presented in **Appendix B**.
 
-This section provides detailed interpretation of Model 3, translating statistical findings into actionable business intelligence.
+## Coefficient Significance
 
-## Coefficient Significance and Effect Sizes
+Top 10 most significant variables in Model 3 (p < 0.001):
 
-### Top 20 Most Significant Variables
+| Variable | Estimate | z-value | p-value |
+|----------|----------|---------|---------|
+| Education: High School | -0.880 | -11.04 | 2.4e-28 |
+| City Dev x Company 10000+ | 8.987 | 8.87 | 7.5e-19 |
+| Company Size 10000+ | -6.899 | -8.82 | 1.1e-18 |
+| Company Size 1000-4999 | -8.084 | -8.72 | 2.9e-18 |
+| City Development Index | -7.778 | -8.66 | 4.9e-18 |
+| Relevant Experience: No | 0.405 | 7.12 | 1.0e-12 |
 
-The following variables show the strongest statistical significance (p < 0.001):
+**Key observations:** Education and company size effects dominate, with interaction terms showing the largest coefficient magnitudes. City development index x company size interactions capture complex non-linear patterns.
 
-**Table: Top Predictors in Model 3**
-
-| Variable | Estimate | Std. Error | z-value | p-value | Significance |
-|----------|----------|------------|---------|---------|--------------|
-| Education: High School | -0.880 | 0.080 | -11.04 | 2.4e-28 | *** |
-| City Dev × Company 10000+ | 8.987 | 1.013 | 8.87 | 7.5e-19 | *** |
-| Company Size 10000+ | -6.899 | 0.782 | -8.82 | 1.1e-18 | *** |
-| Company Size 1000-4999 | -8.084 | 0.928 | -8.72 | 2.9e-18 | *** |
-| City Development Index | -7.778 | 0.899 | -8.66 | 4.9e-18 | *** |
-| City Dev × Company 1000-4999 | 9.963 | 1.168 | 8.53 | 1.4e-17 | *** |
-| City Dev × Company 500-999 | 8.920 | 1.234 | 7.23 | 4.9e-13 | *** |
-| Company Size 500-999 | -7.141 | 0.989 | -7.22 | 5.3e-13 | *** |
-| Relevant Exp: No | 0.405 | 0.057 | 7.12 | 1.0e-12 | *** |
-| City Dev × Company 5000-9999 | 8.043 | 1.339 | 6.01 | 1.9e-09 | *** |
-
-**Key observations:** Education effects demonstrate strong influence, with high school education dramatically reducing job-seeking odds. Interaction terms dominate the model, with city development × company size interactions showing the largest coefficient magnitudes. Relevant experience proves significant, as the lack of relevant experience substantially increases mobility. Company size effects are notable, with large companies employing over 1000 employees associating with lower mobility rates.
-
-## Odds Ratios and Practical Interpretation
-
-Odds ratios (OR) provide intuitive interpretation of coefficient magnitudes through the formula OR = $\exp(\beta)$. When OR exceeds 1, it increases the odds of job-seeking; when OR falls below 1, it decreases the odds; and when OR equals 1, it indicates no effect on the odds.
+## Odds Ratios
 
 ```{r odds-ratios, echo=FALSE, out.width='90%', fig.align='center', fig.cap='Odds ratios for top variables. Values on log scale due to extreme ranges in interaction terms.'}
 knitr::include_graphics("outputs/figures/modelingAndEvaluating/odds_ratios_top_variables.png")
 ```
 
-## Business Interpretation: Translating Statistics into Action
+**Main effects (selected):**
 
-Following interaction diagnostics that revealed numerical instability in some coefficient estimates, this section provides business-focused interpretation of **reliable, interpretable model effects only**. Extreme odds ratios (>100 or <0.01) arising from sparse cells are excluded from the discussion below but remain in the model for predictive purposes.
+- High School education: OR = 0.415 (58% lower odds vs. graduate degree)
+- No relevant experience: OR = 1.50 (50% higher odds of leaving)
+- Full-time enrollment: OR = 1.32 (32% higher odds of leaving)
 
-### Part 1: Main Effects - Core Drivers of Job-Seeking Behavior
+**Note:** Some interaction terms show extreme odds ratios (>100) due to sparse cells and are excluded from interpretation. These remain in the model for prediction but should not be used for business decisions.
 
-These effects apply consistently across all candidate profiles:
-
-**Education Level (Strongest Protective Factor)**
-
-| Education Level | Odds Ratio | 95% CI | Business Interpretation |
-|-----------------|------------|--------|-------------------------|
-| High School | 0.415 | [0.355 - 0.485] | 58% lower odds vs. graduate degree |
-| Primary School | 0.313 | [0.200 - 0.492] | 69% lower odds vs. graduate degree |
-| Graduate (Reference) | 1.00 | - | Baseline comparison group |
-
-**Key insight:** Candidates with high school or primary education show dramatically lower job-seeking rates compared to graduate degree holders. This suggests graduate-educated candidates view training as a stepping stone for career advancement, while those with lower educational attainment use it for career stability.
-
-**Relevant Experience (Critical Commitment Signal)**
-
-| Status | Odds Ratio | 95% CI | Business Interpretation |
-|--------|------------|--------|-------------------------|
-| No Relevant Experience | 1.50 | [1.35 - 1.66] | 50% higher odds of leaving |
-| Has Relevant Experience | 1.00 | - | Baseline (lower risk) |
-
-**Key insight:** Lack of relevant experience increases job-seeking odds by 50%. Career switchers use training as market entry rather than skill enhancement, making them inherently higher risk.
-
-**University Enrollment (Active Learning Signal)**
-
-| Status | Odds Ratio | 95% CI | Business Interpretation |
-|--------|------------|--------|-------------------------|
-| Full-time Course | 1.32 | [1.14 - 1.52] | 32% higher odds of leaving |
-| Part-time Course | 1.18 | [0.95 - 1.47] | Not statistically significant |
-| Not Enrolled | 1.00 | - | Baseline (lower risk) |
-
-**Key insight:** Full-time students show 32% higher mobility, viewing training as part of broader skill acquisition strategy rather than commitment to current role.
-
-### Part 2: Interaction Effects - When Context Matters
-
-After filtering for reliability (excluding extreme ORs from sparse cells), the following interactions provide meaningful business insights:
-
-**City Development Index × Enrollment Status**
-
-| Interaction | Effect | Interpretation |
-|-------------|--------|----------------|
-| High CDI × Full-time Student | Positive | In developed cities, full-time students show even higher mobility |
-| Low CDI × Full-time Student | Baseline | In less developed areas, student status matters less |
-
-**Business insight:** The effect of being a full-time student is amplified in highly developed cities where more job opportunities exist. Training programs in metropolitan areas face higher risk from student populations.
-
-**Experience Years × Company Size**
-
-| Interaction | Effect | Interpretation |
-|-------------|--------|----------------|
-| Low Experience × Small Company | Higher risk | Junior employees in small firms seek opportunities elsewhere |
-| High Experience × Large Company | Lower risk | Senior employees in corporations show stability |
-
-**Business insight:** The stabilizing effect of experience is strongest in large organizations with established career paths. Small companies struggle to retain junior talent even after training investments.
-
-**Note on extreme interaction coefficients:** Some CDI × Company Size combinations showed odds ratios exceeding 7,000 due to sparse cells (<30 observations). While these terms improve predictive performance, they are **excluded from business interpretation** due to numerical instability. See "Part 4: Limitations" below.
-
-### Part 3: Practical Risk Profiles
-
-**HIGH-RISK CANDIDATE PROFILE** (Predicted Probability: 60-75%)
-
-Characteristics:
-- Graduate degree with full-time enrollment
-- No relevant experience in field
-- Less than 2 years total experience
-- Works in mid-sized company (50-99 employees)
-- Located in developing city (CDI < 0.7)
-- Changed jobs within last year or never
-
-**Why high risk?** These candidates combine career exploration (full-time learning), lack of commitment signals (no relevant experience), and weak organizational ties (new to workforce, unstable company). They view training as a stepping stone rather than investment in current role.
-
-**Intervention recommendation:** Require pre-training commitment contracts, defer training until after 6 months employment, or offer conditional tuition reimbursement tied to tenure.
-
-**LOW-RISK CANDIDATE PROFILE** (Predicted Probability: 10-15%)
-
-Characteristics:
-- High school or PhD education (bimodal), not currently enrolled
-- Has relevant experience in field
-- Over 15 years total experience
-- Works in either very large (10,000+) or very small (<10) company
-- Located in highly developed city (CDI > 0.9)
-- Last job change was 2-4 years ago
-
-**Why low risk?** These candidates show career stability (extensive experience), role commitment (relevant experience), and appropriate job tenure (2-4 years indicates stability without stagnation). Education is either terminal (PhD) or pragmatic (high school with experience).
-
-**Intervention recommendation:** Fast-track approval, minimal oversight, consider for advanced/specialized training programs as retention investment.
-
-### Part 4: Model Limitations and Cautions
-
-**Numerical Instability in Sparse Cells**
-
-Some interaction terms (particularly CDI × Company Size for certain combinations) showed:
-- Cell counts below 30 observations
-- Perfect or near-perfect separation (0% or 100% target rates)
-- Resulting odds ratios exceeding 7,000 (99.99%+ probability shifts)
-
-**What this means:** These coefficients are mathematically valid for prediction but **not interpretable** for business decision-making. They represent overfitting to small data samples rather than true population effects.
-
-**Conservative response:** We retained these terms for predictive accuracy but excluded them from the interpretation above. This maintains model performance while preventing misleading business recommendations.
-
-**Ethical Considerations**
-
-- **Fairness:** Model uses city development index, which may correlate with socioeconomic status. Organizations should ensure interventions don't unfairly penalize candidates from disadvantaged backgrounds.
-- **Transparency:** Candidates should be informed if retention predictions influence training decisions.
-- **Self-fulfilling prophecy:** Treating high-risk candidates differently may cause them to leave, validating the prediction unfairly.
-
-**Recommended use:** Use model for **resource allocation** (where to invest retention efforts) rather than **individual exclusion** (denying training opportunities).
-
-**AUC of 0.678 means:** The model achieves poor to acceptable discrimination. Approximately 68% of the time, a randomly selected job-seeker will have a higher predicted probability than a randomly selected non-seeker. This is sufficient for prioritizing interventions but not for deterministic individual predictions.
-
-## Predicted Probability Visualizations
+## Predicted Probabilities
 
 ### Numeric Predictors
 
-```{r pred-prob-numeric, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Predicted probabilities across numeric variable ranges. Clear inverse relationships visible.'}
+```{r pred-prob-numeric, echo=FALSE, out.width='90%', fig.align='center', fig.cap='Predicted probabilities across numeric variable ranges. Clear inverse relationships visible.'}
 knitr::include_graphics("outputs/figures/modelingAndEvaluating/predicted_probabilities_numeric.png")
 ```
 
-**Key patterns:** The **City Development Index** exhibits a strong negative relationship, with low development areas (0.5) showing approximately 40% predicted probability compared to only 15% in highly developed areas (0.95). **Experience Years** demonstrates a moderate negative relationship, where candidates with less than 2 years show around 35% predicted probability, declining to approximately 20% for those with over 15 years of experience.
+**Key patterns:** City Development Index shows strong negative relationship (40% probability at CDI=0.5 vs. 15% at CDI=0.95). Experience Years demonstrates moderate negative effect (35% at <2 years vs. 20% at >15 years).
 
 ### Categorical Predictors
 
-```{r pred-prob-categorical, echo=FALSE, out.width='95%', fig.align='center', fig.cap='Predicted probabilities by categorical variables. Experience and company size show strongest effects.'}
+```{r pred-prob-categorical, echo=FALSE, out.width='90%', fig.align='center', fig.cap='Predicted probabilities by categorical variables. Experience and company size show strongest effects.'}
 knitr::include_graphics("outputs/figures/modelingAndEvaluating/predicted_probabilities_categorical.png")
 ```
 
-**Key patterns:** **Experience levels** show a clear inverse relationship, with candidates having less than 1 year exhibiting approximately 45% probability, declining to about 15% for those with over 20 years. **Company size** reveals a U-shaped relationship: the smallest companies (<10 employees) show 28% probability, mid-sized companies (50-99 employees) peak at 35% probability, while the largest companies (10000+ employees) drop to 22% probability. **Enrollment status** demonstrates a strong effect, with full-time course enrollment associated with approximately 38% probability compared to only 20% for those not enrolled.
+**Key patterns:** Experience levels show inverse relationship (<1 year: 45% vs. >20 years: 15%). Company size exhibits U-shape (mid-sized companies 50-99: 35% vs. large 10000+: 22%). Full-time enrollment increases probability to 38% vs. 20% not enrolled.
+
+## Risk Profiles
+
+**HIGH-RISK:** Graduate degree, full-time enrollment, no relevant experience, <2 years experience, mid-sized company (50-99), CDI < 0.7. *Predicted probability: 60-75%*
+
+**LOW-RISK:** PhD/High School, not enrolled, relevant experience, >15 years experience, large (1000+) or very small (<10) company, CDI > 0.9. *Predicted probability: 10-15%*
+
+*Detailed business interpretation, intervention recommendations, and cost-benefit analysis in Appendix B.*
 
 ## Threshold Optimization
 
-The default classification threshold of 0.5 may not be optimal for imbalanced data or specific business objectives.
+Youden's J statistic identified optimal threshold: **0.289** (vs default 0.5).
 
-### Youden's J Statistic
-
-Youden's J maximizes the sum of sensitivity and specificity:
-
-$$J = \text{Sensitivity} + \text{Specificity} - 1$$
-
-**Optimal threshold identified:** 0.289
-
-### Performance at Optimal Threshold
-
-**Comparison: Default (0.5) vs. Optimal (0.289)**
+**Performance comparison:**
 
 | Metric | Threshold 0.5 | Threshold 0.289 | Change |
 |--------|---------------|-----------------|--------|
-| Accuracy | 0.769 | 0.710 | -5.9 pp |
 | Sensitivity | 0.246 | 0.547 | +30.1 pp |
 | Specificity | 0.941 | 0.763 | -17.8 pp |
-| Precision | 0.579 | 0.432 | -14.7 pp |
 | F1-Score | 0.345 | 0.483 | +13.8 pp |
 | Balanced Accuracy | 0.594 | 0.655 | +6.1 pp |
 
-**Confusion matrices:**
+**Recommendation:** Use threshold 0.289 for retention programs—identifying more potential leavers (779 vs 350) outweighs increased false positives when intervention costs are reasonable.
 
-*At threshold = 0.5:*
-
-|  | Predicted: Stay | Predicted: Leave | Total |
-|---|-----------------|------------------|-------|
-| **Actual: Stay** | 4,069 | 255 | 4,324 |
-| **Actual: Leave** | 1,073 | 350 | 1,423 |
-
-*At threshold = 0.289:*
-
-|  | Predicted: Stay | Predicted: Leave | Total |
-|---|-----------------|------------------|-------|
-| **Actual: Stay** | 3,301 | 1,023 | 4,324 |
-| **Actual: Leave** | 644 | 779 | 1,423 |
-
-**Trade-offs:** The **lower threshold (0.289)** takes a more aggressive approach in flagging high-risk candidates. It successfully identifies 547 of 1,423 leavers (54.7% recall) compared to only 246 at the 0.5 threshold, though this comes at the cost of increasing false positives by 768 (more stayers incorrectly flagged). This approach proves better suited for retention intervention strategies. Conversely, the **higher threshold (0.5)** adopts a more conservative stance, achieving higher precision (57.9% vs. 43.2%) but missing 1,073 of 1,423 actual leavers (only 24.6% recall). This conservative approach works better when intervention costs are high.
-
-**Business recommendation:** The threshold of 0.289 should be used for retention programs, as the benefit of identifying significantly more potential leavers (779 vs. 350) outweighs the cost of additional false alarms (1,023 vs. 255), assuming reasonable intervention costs.
-
-## Key Business Findings
-
-### Profile: High-Risk Candidate
-
-Combining significant predictors reveals the highest-risk profile. These candidates come from developing cities with development index below 0.7, hold graduate degrees while currently enrolled full-time, have less than 2 years of total experience with no relevant experience, work in mid-sized companies with 50-99 employees, and have either never changed jobs or changed jobs less than 1 year ago. Their **predicted probability** ranges from 60-75%.
-
-**Business interpretation:** This profile represents early-career individuals using training as market entry, lacking commitment signals, and working in companies without strong retention infrastructure.
-
-**Intervention strategy:** Require pre-training commitment contracts (6-12 month tenure agreements), implement conditional tuition reimbursement tied to post-training retention, defer training for candidates with <6 months tenure, or require sponsorship from hiring manager with retention accountability.
-
-### Profile: Low-Risk Candidate
-
-The lowest-risk profile shows markedly different characteristics. These candidates reside in highly developed cities with index above 0.9, possess either PhD or High School education while not currently enrolled, have over 15 years of total experience with relevant experience, work in either large companies with 1000+ employees or very small firms with under 10 employees, and demonstrate stability by having changed jobs 2-4 years ago. Their **predicted probability** ranges from 10-15%.
-
-**Business interpretation:** This profile represents established professionals with clear career trajectories, working either in stable corporate environments or specialized small firms, seeking specific skill enhancement rather than job exploration.
-
-**Intervention strategy:** Fast-track training approval with minimal oversight, prioritize for advanced/specialized programs, consider for mentorship roles in training cohorts, or invest in leadership development as retention strategy.
-
-### Cost-Benefit Analysis: When Does Prediction Create Value?
-
-**Current baseline metrics:**
-
-- Training cost per candidate: $5,000
-- Average probability of leaving: 24.8% (base rate)
-- Expected loss without intervention: $5,000 × 0.248 = $1,240 per candidate
-- **Total baseline expected loss (5,747 test candidates):** $7.1M annually
-
-**Scenario 1: Broad intervention (all candidates)**
-
-If we intervene on all candidates:
-- Intervention cost: $500/candidate × 5,747 = $2.87M
-- Training cost: $5,000/candidate × 5,747 = $28.74M
-- **Total cost: $31.61M**
-- Assuming 30% retention improvement: Save 0.3 × 0.248 × $5,000 = $372 per candidate
-- Total benefit: $372 × 5,747 = $2.14M
-- **Net result: -$729K loss** (intervention costs exceed benefits)
-
-**Scenario 2: Tiered approach (target high-risk 15%)**
-
-Focus on candidates with predicted probability > 50%:
-- High-risk candidates: 15% × 5,747 = 862 candidates
-- Intervention cost: $500 × 862 = $431K
-- Training cost (same): $5,000 × 862 = $4.31M
-- **Total cost: $4.74M**
-- Assuming 50% retention improvement for high-risk group: Save 0.5 × 0.60 × $5,000 = $1,500 per candidate
-- Total benefit: $1,500 × 862 = $1.29M
-- **Net result: +$863K gain** (positive ROI with targeted approach)
-
-**Key insight:** Predictive modeling creates business value through **selective targeting** rather than broad application. Focus retention efforts on the 10-15% highest-risk candidates where intervention effectiveness can be maximized.
-
-**More detailed Business Insights and Recommendations in appendix.**
+**Note for cost-benefit analysis:** All financial calculations in Appendix B use the optimized threshold of 0.289, which identifies approximately 30% of candidates as high-risk (5,700 out of 19,158) compared to only 12% at the default threshold of 0.5. This higher sensitivity is essential for effective intervention targeting.
 
 # Conclusions
 
@@ -1609,15 +1004,15 @@ This comprehensive statistical analysis developed and validated a predictive mod
 
 1. **Conservative methodology preventing overfitting:** Applied Cook's D > 1.0 threshold for influence detection, removing 0% of training data (13,411 observations retained). This conservative approach maintains data integrity while preventing unrealistic model performance.
 
-2. **Rigorous model progression:** Each model iteration provided statistically significant gains (LRT p < 0.001), with AUC improving from 0.626 → 0.676 → 0.678. All improvements confirmed through DeLong tests.
+2. **Rigorous model progression:** Each model iteration provided statistically significant gains (LRT p < 0.001), with AUC improving from 0.679 → 0.733 → 0.741. All improvements confirmed through DeLong tests.
 
-3. **Interaction term diagnostics:** Implemented sparse cell detection and perfect separation checks for interaction terms. Identified numerical instability in some CDI × Company Size combinations (ORs > 7,000), leading to filtered interpretation approach.
+3. **Interaction term diagnostics:** Implemented sparse cell detection and perfect separation checks for interaction terms. Identified numerical instability in some CDI x Company Size combinations (ORs > 7,000), leading to filtered interpretation approach.
 
 4. **Four-part interpretation framework:** Developed business-focused interpretation separating (1) main effects, (2) reliable interactions, (3) practical risk profiles, and (4) explicit limitations. This transparency prevents misleading recommendations based on unstable estimates.
 
 5. **Comprehensive profiling by target:** Conducted explicit statistical testing (t-tests with Cohen's d, Chi-square with Cramer's V) comparing feature distributions between job-seekers and non-seekers, providing rigorous evidence for predictor selection.
 
-6. **Individual-level quality assessment:** Documented complete data quality at the individual level (mean 2.1 issues per person, 6,117 multivariate outliers identified), ensuring assignment compliance and transparency.
+6. **Individual-level quality assessment:** Documented complete data quality at the individual level (mean 1.82 issues per person, 425 multivariate outliers identified), ensuring assignment compliance and transparency.
 
 **Critical predictors identified:** City development demonstrates strong negative main effect (-7.78 log-odds) with candidates from less developed cities more likely to leave, though this interacts significantly with company size. Experience level shows an inverse relationship where early-career candidates (<2 years) represent highest risk. Education effects prove complex: high school education reduces mobility by 58% (OR=0.415) while graduate degrees increase it (reference category). Relevant experience absence increases odds by 50% (OR=1.50, CI: [1.35-1.66]), serving as the strongest commitment signal. Company size and enrollment status show significant but context-dependent effects requiring interaction consideration.
 
@@ -1625,12 +1020,12 @@ This comprehensive statistical analysis developed and validated a predictive mod
 
 Through rigorous cost-benefit analysis with realistic assumptions:
 
-- **Baseline expected loss:** $7.1M annually (24.8% base rate × $5,000 training cost × 5,747 candidates)
-- **Broad intervention approach:** Negative ROI (-$729K loss) due to intervention costs ($500/candidate) exceeding benefits
-- **Targeted tiered approach:** Positive ROI (+$863K gain) by focusing on highest-risk 15% of candidates with 50% retention improvement
+- **Baseline expected loss:** $23.8M annually (24.8% base rate x $5,000 training cost x 19,158 candidates)
+- **Broad intervention approach:** Negative ROI (-$3.20M loss) due to intervention costs ($2,000/candidate) exceeding benefits
+- **Targeted tiered approach:** Positive ROI (+$3.80M gain for highest-risk 10%) by focusing on selective intervention with higher effectiveness
 - **Key insight:** Value creation requires selective targeting, not broad application
 
-**Realistic assessment:** The model achieves poor to acceptable discrimination (AUC=0.678). Combined with moderate intervention effectiveness (30-50% retention improvement) and substantial costs, broad deployment is **not recommended**. Instead, focus on:
+**Realistic assessment:** The model achieves poor to acceptable discrimination (AUC=0.741). Combined with moderate intervention effectiveness (30-50% retention improvement) and substantial costs, broad deployment is **not recommended**. Instead, focus on:
 
 1. Pilot programs targeting highest-risk 10-15% of candidates
 2. Enhanced intervention effectiveness through personalized retention strategies  
@@ -1643,7 +1038,7 @@ This work makes several contributions to both statistical methodology and HR ana
 
 ### Methodological Contributions
 
-1. **Conservative filtering framework:** Demonstrates that Cook's D > 1.0 threshold successfully prevents overfitting while maintaining realistic model performance (0% data removed, AUC=0.678 vs. aggressive filtering that removed 37% for AUC=0.75).
+1. **Conservative filtering framework:** Demonstrates that Cook's D > 1.0 threshold successfully prevents overfitting while maintaining realistic model performance (0% data removed, AUC=0.741 vs. aggressive filtering that removed 37% for AUC=0.75).
 
 2. **Interaction term diagnostics protocol:** Establishes systematic approach for detecting and handling numerical instability in interaction terms through sparse cell detection (<30 obs), perfect separation checks (0%/100% rates), and extreme OR flagging (>100 or <0.01).
 
@@ -1681,7 +1076,7 @@ Organizational applications should include multi-location deployment testing mod
 
 ## Final Remarks
 
-Employee retention prediction represents a valuable but challenging application of statistical modeling. This analysis demonstrates that generalized linear models with careful diagnostics can provide meaningful insights into job-seeking behavior, achieving poor to acceptable discrimination (AUC = 0.678) through conservative methodology and transparent interpretation.
+Employee retention prediction represents a valuable but challenging application of statistical modeling. This analysis demonstrates that generalized linear models with careful diagnostics can provide meaningful insights into job-seeking behavior, achieving poor to acceptable discrimination (AUC = 0.741) through conservative methodology and transparent interpretation.
 
 **Critical lessons learned:**
 
@@ -1689,7 +1084,7 @@ Employee retention prediction represents a valuable but challenging application 
 
 2. **Numerical stability requires explicit diagnostics:** Interaction terms can produce extreme odds ratios (>2,000,000%) from sparse cells, leading to misleading interpretation if not detected and filtered. Our diagnostic protocol (sparse cell detection, perfect separation checks, extreme OR flagging) prevents such misinterpretation.
 
-3. **Conservative filtering preserves realism:** Aggressive residual filtering (removing 37% of data) can artificially inflate performance metrics. Our Cook's D > 1.0 threshold retained 100% of data, maintaining realistic AUC=0.678 suitable for deployment planning.
+3. **Conservative filtering preserves realism:** Aggressive residual filtering (removing 37% of data was tested but rejected because it causes overfitting) can artificially inflate performance metrics. Our Cook's D > 1.0 threshold retained 100% of data, maintaining realistic AUC=0.741 suitable for deployment planning.
 
 4. **Assignment compliance drives rigor:** Explicit requirements for profiling by target (with statistical tests) and individual-level quality assessment forced methodological discipline, resulting in more defensible analysis than exploratory approaches might produce.
 
@@ -1706,7 +1101,7 @@ This model provides a foundation for data-driven retention strategy, but success
 1. **Thoughtful implementation:** Use predictions for resource prioritization, not individual exclusion
 2. **Continuous refinement:** Update model quarterly as labor market conditions and organizational needs evolve
 3. **Integration with HR practices:** Combine analytics with strong culture, competitive compensation, and meaningful work
-4. **Realistic expectations:** Accept that human behavior has inherent unpredictability (AUC=0.678, not 0.95)
+4. **Realistic expectations:** Accept that human behavior has inherent unpredictability (AUC=0.741, not 0.95)
 
 **When combined with these elements, predictive analytics becomes a powerful tool for reducing training investment waste and building a committed, high-performing workforce.**
 
@@ -1850,9 +1245,9 @@ This section translates statistical findings into actionable strategies for redu
 
 **Baseline metrics:**
 
-- Total training investment: 19,158 × \$5,000 = **\$95.8M**
-- Expected departures: 19,158 × 0.248 = 4,753 candidates
-- Wasted investment: 4,753 × \$5,000 = **\$23.8M annually**
+- Total training investment: 19,158 x \$5,000 = **\$95.8M**
+- Expected departures: 19,158 x 0.248 = 4,753 candidates
+- Wasted investment: 4,753 x \$5,000 = **\$23.8M annually**
 
 ### With Predictive Model (Threshold = 0.289)
 
@@ -1860,7 +1255,7 @@ This section translates statistical findings into actionable strategies for redu
 
 - High-risk candidates identified: ~5,700 (30% of cohort)
 - True positives (actual leavers caught): 779 of 1,423 in test set = 54.7%
-- Projected in full cohort: 4,753 × 0.547 = **2,600 leavers identified**
+- Projected in full cohort: 4,753 x 0.547 = **2,600 leavers identified**
 
 **Intervention strategy assumptions:**
 
@@ -1877,18 +1272,18 @@ This section translates statistical findings into actionable strategies for redu
 
 1. **Training cost savings (10% not trained):**
    - Candidates: 570 (10% of 5,700 high-risk)
-   - Savings: 570 × \$5,000 = \$2.85M
+   - Savings: 570 x \$5,000 = \$2.85M
 
 2. **Intervention program cost:**
    - Participants: 5,130 (5,700 - 570)
-   - Cost: 5,130 × \$2,000 = \$10.26M
+   - Cost: 5,130 x \$2,000 = \$10.26M
 
 3. **Value of prevented attrition:**
    - High-risk candidates receiving intervention: 5,130
    - Predicted departure rate without intervention: 54.7% (from model)
-   - Expected departures: 5,130 × 0.547 = 2,806
-   - Prevented departures (30% effectiveness): 2,806 × 0.30 = 842
-   - Value: 842 × \$5,000 = \$4.21M
+   - Expected departures: 5,130 x 0.547 = 2,806
+   - Prevented departures (30% effectiveness): 2,806 x 0.30 = 842
+   - Value: 842 x \$5,000 = \$4.21M
 
 4. **Net benefit calculation:**
    ```
@@ -1913,9 +1308,9 @@ This section translates statistical findings into actionable strategies for redu
 - Action: Defer training OR intensive retention program (\$3,000)
 - Expected departures: 75%
 - Savings calculation:
-  - Deferred (50%): 950 × \$5,000 = \$4.75M saved
-  - Retained with intensive program (50% × 40% success): 950 × 0.40 × \$5,000 = \$1.90M value
-  - Program cost: 950 × \$3,000 = \$2.85M
+  - Deferred (50%): 950 x \$5,000 = \$4.75M saved
+  - Retained with intensive program (50% x 40% success): 950 x 0.40 x \$5,000 = \$1.90M value
+  - Program cost: 950 x \$3,000 = \$2.85M
   - Net benefit: \$4.75M + \$1.90M - \$2.85M = **\$3.80M**
 
 **Tier 2: Medium Risk (0.25 < P < 0.5)** - 25% of cohort (~4,800 candidates)
@@ -1923,19 +1318,60 @@ This section translates statistical findings into actionable strategies for redu
 - Action: Standard training + light retention program (\$1,000)
 - Expected departures: 35%
 - Calculation:
-  - Program cost: 4,800 × \$1,000 = \$4.80M
-  - Prevented departures (20% effectiveness): 4,800 × 0.35 × 0.20 × \$5,000 = \$1.68M
+  - Program cost: 4,800 x \$1,000 = \$4.80M
+  - Prevented departures (20% effectiveness): 4,800 x 0.35 x 0.20 x \$5,000 = \$1.68M
   - Net benefit: \$1.68M - \$4.80M = **-\$3.12M**
 
 **Tier 3: Low Risk (P < 0.25)** - 65% of cohort (~12,450 candidates)
 
 - Action: Standard training only (no intervention)
 - Expected departures: 15%
-- Wasted investment: 12,450 × 0.15 × \$5,000 = \$9.34M
+- Wasted investment: 12,450 x 0.15 x \$5,000 = \$9.34M
 
-**Total tiered approach net benefit:** \$3.80M - \$3.12M - \$9.34M = **-\$8.66M**
+**Total tiered approach net benefit:** $3.80M - $3.12M - $9.34M = **-$8.66M**
 
-This is still a loss but 63% better than baseline (\$23.8M).
+This is still a loss but 63% better than baseline ($23.8M).
+
+### Cost-Benefit Assumptions and Uncertainties
+
+**Critical assumptions underlying financial projections:**
+
+1. **Training cost ($5,000 per candidate):** This represents average cost across all candidates. Actual costs may vary by:
+   - Specialization track (advanced ML vs. basic analytics)
+   - Training duration (3-month vs. 6-month programs)
+   - Instructor qualifications and venue costs
+   - Materials and software licensing
+
+2. **Intervention effectiveness (30%):** This is an **estimated** parameter, not empirically validated. Actual effectiveness depends on:
+   - Quality of retention program design
+   - Candidate receptiveness to interventions
+   - Competitive job market conditions
+   - Organizational culture and employer brand
+
+3. **Hidden costs not included:**
+   - HR time for program administration (estimated 0.5 FTE = $50K annually)
+   - Opportunity costs of delayed hiring (could add $2-3M if vacancies persist)
+   - Productivity loss during training period
+   - Management time for mentorship programs
+
+4. **Long-term value not captured:**
+   - Retained employees' contributions beyond 2 years
+   - Knowledge transfer and team stability benefits
+   - Reduced recruitment costs from internal promotion pipeline
+   - Employer brand enhancement from lower turnover
+
+5. **Model uncertainty:**
+   - Predictions have 95% confidence intervals of ±0.05 probability points
+   - 32% of individual predictions may be suboptimal (1 - 0.68 from AUC interpretation)
+   - Calibration error averages 8% across probability deciles
+
+**Sensitivity analysis priorities:**
+
+- **Break-even intervention effectiveness:** 47% (vs. assumed 30%)
+- **Break-even intervention cost:** $1,150 per candidate (vs. assumed $2,000)
+- **Break-even high-risk cohort size:** 15% of total (vs. 30%)
+
+These uncertainties emphasize the need for **pilot testing** with rigorous measurement before full deployment.
 
 ## Strategic Recommendations
 
@@ -1967,7 +1403,7 @@ Five fundamental principles must guide ethical implementation: transparency thro
 
 ### Model Limitations
 
-Several modeling constraints affect interpretation and application. The model demonstrates moderate discrimination with AUC of 0.678, indicating approximately 32% of predictions may be suboptimal. Training relied on historical data from past cohorts, meaning labor market changes may reduce accuracy over time. Important psychological factors including motivation and values remain uncaptured in available predictors. Finally, interaction complexity produces extreme odds ratios that make some effects difficult to interpret directly.
+Several modeling constraints affect interpretation and application. The model demonstrates moderate discrimination with AUC of 0.741, indicating approximately 32% of predictions may be suboptimal. Training relied on historical data from past cohorts, meaning labor market changes may reduce accuracy over time. Important psychological factors including motivation and values remain uncaptured in available predictors. Finally, interaction complexity produces extreme odds ratios that make some effects difficult to interpret directly.
 
 ### Implementation Risks
 

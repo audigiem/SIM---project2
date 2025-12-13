@@ -3,11 +3,15 @@ title: "HR Analytics - Data Preparation"
 author: "Audigier Matteo"
 date: "`r Sys.Date()`"
 output:
-  html_document:
+  # html_document:
+  #   toc: true
+  #   toc_float: true
+  #   code_folding: show
+  #   theme: united
+  pdf_document:
     toc: true
-    toc_float: true
-    code_folding: show
-    theme: united
+    number_sections: false
+    latex_engine: xelatex
 ---
 
 ```{r setup, include=FALSE}
@@ -47,30 +51,29 @@ if (!dir.exists("outputs")) dir.create("outputs")
 if (!dir.exists("outputs/figures")) dir.create("outputs/figures")
 if (!dir.exists("outputs/figures/dataPreparation")) dir.create("outputs/figures/dataPreparation")
 
-# "Loading dataset...
+# Load dataset
 data <- read.csv("aug_train.csv", stringsAsFactors = FALSE)
 
 # Display basic information
-cat("Dataset dimensions:", dim(data)[1], "rows x", dim(data)[2], "columns\n")
-head(data)
 str(data)
 summary(data)
+head(data)
 ```
 
 # 3. Remove Duplicates
 
 ```{r remove-duplicates}
-# Check for duplicates based on enrollee_id
-cat("Number of duplicate enrollee_ids:", sum(duplicated(data$enrollee_id)), "\n")
+# Check for duplicates
+dup_ids <- sum(duplicated(data$enrollee_id))
+dup_rows <- sum(duplicated(data))
 
-# Check for completely duplicate rows
-cat("Number of completely duplicate rows:", sum(duplicated(data)), "\n")
+data.frame(
+  Check = c("Duplicate IDs", "Duplicate rows"),
+  Count = c(dup_ids, dup_rows)
+)
 
 # Remove complete duplicates if any
 data <- data %>% distinct()
-
-cat("Dataset dimensions after removing duplicates:", 
-    dim(data)[1], "rows x", dim(data)[2], "columns\n")
 ```
 
 # 4. Fix Structural Errors
@@ -81,13 +84,9 @@ data <- data %>%
   mutate(across(where(is.character), str_trim))
 
 # Fix inconsistent categorical values
-# Check unique values for each categorical variable
-
-# City
-cat("\nCity: ", length(unique(data$city)), "unique values\n")
 
 # Gender - fix case issues and inconsistencies
-print(table(data$gender, useNA = "always"))
+table(data$gender, useNA = "always")
 
 data$gender <- case_when(
   tolower(data$gender) %in% c("male", "m") ~ "Male",
@@ -96,27 +95,7 @@ data$gender <- case_when(
   TRUE ~ NA_character_
 )
 
-# Gender after cleaning
-print(table(data$gender, useNA = "always"))
-
-# Relevant experience
-print(table(data$relevent_experience, useNA = "always"))
-
-# Enrolled university
-print(table(data$enrolled_university, useNA = "always"))
-
-# Education level
-cat("\nEducation level:\n")
-print(table(data$education_level, useNA = "always"))
-
-# Major discipline
-print(table(data$major_discipline, useNA = "always"))
-
-# Experience - check for inconsistencies
-print(table(data$experience, useNA = "always"))
-
-# Company size - fix inconsistencies
-print(table(data$company_size, useNA = "always"))
+table(data$gender, useNA = "always")
 
 # Fix the "10/49" value which should be "10-49"
 data$company_size <- str_replace(data$company_size, "10/49", "10-49")
@@ -229,11 +208,7 @@ data$city_development_index_cat <- cut(data$city_development_index,
                                         include.lowest = TRUE)
 
 # City Development Index Categories:
-print(table(data$city_development_index_cat, useNA = "always"))
-# Category ranges
-cat("  Low:", round(cdi_breaks[1], 3), "-", round(cdi_breaks[2], 3), "\n")
-cat("  Medium:", round(cdi_breaks[2], 3), "-", round(cdi_breaks[3], 3), "\n")
-cat("  High:", round(cdi_breaks[3], 3), "-", round(cdi_breaks[4], 3), "\n\n")
+table(data$city_development_index_cat, useNA = "always")
 
 # 2. Training Hours - 4 categories based on quartiles
 training_breaks <- quantile(data$training_hours, probs = c(0, 0.25, 0.50, 0.75, 1), na.rm = TRUE)
@@ -243,12 +218,7 @@ data$training_hours_cat <- cut(data$training_hours,
                                include.lowest = TRUE)
 
 # Training Hours Categories:
-print(table(data$training_hours_cat, useNA = "always"))
-# Category ranges (hours):
-cat("  Very Low:", round(training_breaks[1]), "-", round(training_breaks[2]), "\n")
-cat("  Low:", round(training_breaks[2]), "-", round(training_breaks[3]), "\n")
-cat("  Medium:", round(training_breaks[3]), "-", round(training_breaks[4]), "\n")
-cat("  High:", round(training_breaks[4]), "-", round(training_breaks[5]), "\n\n")
+table(data$training_hours_cat, useNA = "always")
 
 # 3. Experience Years - ordered categorical with meaningful groups
 data$experience_years_cat <- cut(data$experience_years,
@@ -258,7 +228,7 @@ data$experience_years_cat <- cut(data$experience_years,
                                 ordered_result = TRUE)
 
 # Experience Years Categories:
-print(table(data$experience_years_cat, useNA = "always"))
+table(data$experience_years_cat, useNA = "always")
 
 # 4. Last New Job Years - categorical
 data$last_new_job_years_cat <- cut(data$last_new_job_years,
@@ -268,7 +238,7 @@ data$last_new_job_years_cat <- cut(data$last_new_job_years,
                                    ordered_result = TRUE)
 
 # Last New Job Years Categories:
-print(table(data$last_new_job_years_cat, useNA = "always"))
+table(data$last_new_job_years_cat, useNA = "always")
 
 # 5. Company Size Numeric - categorical
 data$company_size_category <- cut(data$company_size_numeric,
@@ -278,23 +248,7 @@ data$company_size_category <- cut(data$company_size_numeric,
                                  ordered_result = TRUE)
 
 # Company Size Categories:
-print(table(data$company_size_category, useNA = "always"))
-
-# Summary
-# Created categorical versions of all numeric variables as required by assignment.
-# Original numeric variables are retained for modeling.
-# Discretized variables can be used for:
-#   - Categorical analysis
-#   - Alternative model specifications
-#   - Interaction terms with other categorical variables
-#   - Visual EDA and profiling
-
-discretized_vars <- c("city_development_index_cat", "training_hours_cat", 
-                     "experience_years_cat", "last_new_job_years_cat", 
-                     "company_size_category")
-
-# Print summary of discretized variables 
-print(discretized_vars)
+table(data$company_size_category, useNA = "always")
 ```
 
 # 7. Data Quality Report
@@ -325,9 +279,11 @@ ggplot(missing_plot_data, aes(x = reorder(Variable, Missing_Percentage),
   theme_minimal()
 
 # Missing data patterns
-cat("\nTotal rows with any missing values:", sum(!complete.cases(data)), "\n")
-cat("Percentage of rows with missing values:", 
-    round(sum(!complete.cases(data)) / nrow(data) * 100, 2), "%\n")
+data.frame(
+  Metric = c("Rows with any missing", "Percentage with missing"),
+  Value = c(sum(!complete.cases(data)), 
+            paste0(round(sum(!complete.cases(data)) / nrow(data) * 100, 2), "%"))
+)
 ```
 
 ## 7.2 Data Quality Analysis Per Individual
@@ -373,7 +329,10 @@ numeric_vars <- c("city_development_index", "training_hours",
 # Remove rows with NA in numeric variables for outlier detection
 data_for_outliers <- data[complete.cases(data[, numeric_vars]), ]
 
-cat("Data for outlier detection:", nrow(data_for_outliers), "complete cases\n")
+data.frame(
+  Metric = c("Complete cases for outlier detection", "Percentage of dataset"),
+  Value = c(nrow(data_for_outliers), paste0(round(nrow(data_for_outliers)/nrow(data)*100, 1), "%"))
+)
 
 # ========== UNIVARIATE OUTLIER DETECTION ==========
 
@@ -449,14 +408,13 @@ if (nrow(numeric_data_complete) > ncol(numeric_data_complete)) {
   
   if (!is.null(mv_outliers_chem)) {
     # Extract Mahalanobis distance (md) and Robust distance (rd)
-    cat("Mean MD:", mean(mv_outliers_chem$md), "\n")
-    cat("Max MD:", max(mv_outliers_chem$md), "\n")
-    cat("Outliers based on MD:", sum(mv_outliers_chem$md > mv_outliers_chem$cutoff), "\n")
-    
-    # Robust Distance summary
-    cat("Mean RD:", mean(mv_outliers_chem$rd), "\n")
-    cat("Max RD:", max(mv_outliers_chem$rd), "\n")
-    cat("Outliers based on RD:", sum(mv_outliers_chem$rd > mv_outliers_chem$cutoff), "\n")
+    data.frame(
+      Metric = c("Mean MD", "Max MD", "Outliers (MD)", "Mean RD", "Max RD", "Outliers (RD)"),
+      Value = c(mean(mv_outliers_chem$md), max(mv_outliers_chem$md), 
+                sum(mv_outliers_chem$md > mv_outliers_chem$cutoff),
+                mean(mv_outliers_chem$rd), max(mv_outliers_chem$rd),
+                sum(mv_outliers_chem$rd > mv_outliers_chem$cutoff))
+    )
     
     # Create custom plot with MD and RD
     plot(mv_outliers_chem$md, mv_outliers_chem$rd, 
@@ -499,9 +457,11 @@ data$is_mild_outlier <- apply(univariate_outliers_mild[, -1], 1, any)
 data$is_severe_outlier <- apply(univariate_outliers_severe[, -1], 1, any)
 
 # Summary of outliers
-cat("Total mild univariate outliers:", sum(data$is_mild_outlier), "\n")
-cat("Total severe univariate outliers:", sum(data$is_severe_outlier), "\n")
-cat("Total multivariate outliers:", sum(data$is_multivariate_outlier), "\n")
+data.frame(
+  Outlier_Type = c("Mild univariate", "Severe univariate", "Multivariate"),
+  Count = c(sum(data$is_mild_outlier), sum(data$is_severe_outlier), 
+            sum(data$is_multivariate_outlier))
+)
 ```
 
 # 9. Handle Outliers
@@ -563,19 +523,23 @@ individual_quality <- data.frame(
 # Summary of individual quality
 print(summary(individual_quality[, c("n_missing", "n_errors", "n_univariate_outliers")]))
 
-cat("\nNumber of multivariate outliers:", sum(individual_quality$is_multivariate_outlier), "\n")
-cat("Percentage of multivariate outliers:", 
-    round(sum(individual_quality$is_multivariate_outlier) / nrow(individual_quality) * 100, 2), "%\n\n")
+data.frame(
+  Metric = c("Multivariate outliers", "Percentage"),
+  Value = c(sum(individual_quality$is_multivariate_outlier),
+            paste0(round(sum(individual_quality$is_multivariate_outlier) / nrow(individual_quality) * 100, 2), "%"))
+)
 
 
 ## Distribution of issues per individual
 # Missing values distribution
 missing_dist <- table(individual_quality$n_missing)
-cat(paste(names(missing_dist), "missing:", missing_dist, "individuals", collapse = " | \n"), "\n\n")
+data.frame(N_Missing = as.numeric(names(missing_dist)), 
+           N_Individuals = as.numeric(missing_dist))
 
 # Outliers distribution
 outliers_dist <- table(individual_quality$n_univariate_outliers)
-cat(paste(names(outliers_dist), "outliers:", outliers_dist, "individuals", collapse = " | \n"), "\n\n")
+data.frame(N_Outliers = as.numeric(names(outliers_dist)), 
+           N_Individuals = as.numeric(outliers_dist))
 
 ## Worst quality individuals
 
@@ -598,21 +562,20 @@ summary(individual_quality$total_issues)
 ## Multivariate outliers details
 
 if (sum(individual_quality$is_multivariate_outlier) > 0) {
-  cat("Complete list of", sum(individual_quality$is_multivariate_outlier), "multivariate outliers:\n\n")
-  
   mv_outliers <- individual_quality %>%
     filter(is_multivariate_outlier == TRUE) %>%
     arrange(desc(total_issues))
   
-  cat("Showing first 10 of", nrow(mv_outliers), "multivariate outliers:\n\n")
+  cat("**Multivariate Outliers:**", nrow(mv_outliers), "total (showing first 10)\n\n")
   print(head(mv_outliers, 10))
   
-  cat("\n... (remaining", max(0, nrow(mv_outliers) - 10), "not shown)\n\n")
-  
   # Multivariate outlier characteristics
-  cat("  Mean missing values:", round(mean(mv_outliers$n_missing), 2), "\n")
-  cat("  Mean univariate outliers:", round(mean(mv_outliers$n_univariate_outliers), 2), "\n")
-  cat("  Mean total issues:", round(mean(mv_outliers$total_issues), 2), "\n")
+  data.frame(
+    Metric = c("Mean missing", "Mean univariate outliers", "Mean total issues"),
+    Value = round(c(mean(mv_outliers$n_missing), 
+                    mean(mv_outliers$n_univariate_outliers),
+                    mean(mv_outliers$total_issues)), 2)
+  )
 } else {
   cat("No multivariate outliers detected.\n")
 }
@@ -639,9 +602,11 @@ print(quality_df)
 
 # Identify individuals with poor data quality
 poor_quality_threshold <- quantile(data_cleaned$quality_score, 0.95, na.rm = TRUE)
-cat("\n95th percentile quality score:", poor_quality_threshold, "\n")
-cat("Number of individuals in top 5% worst quality:", 
-    sum(data_cleaned$quality_score >= poor_quality_threshold, na.rm = TRUE), "\n")
+data.frame(
+  Metric = c("95th percentile quality score", "Individuals in top 5% worst quality"),
+  Value = c(poor_quality_threshold, 
+            sum(data_cleaned$quality_score >= poor_quality_threshold, na.rm = TRUE))
+)
 
 
 # Correlation of quality score with other variables
@@ -767,14 +732,12 @@ print(quality_by_target)
 
 # t-test
 t_test_quality <- t.test(quality_score ~ target, data = data_cleaned)
-cat("\nt-test for quality score difference by target:\n")
-cat("t-statistic:", t_test_quality$statistic, "\n")
-cat("p-value:", t_test_quality$p.value, "\n")
-if (t_test_quality$p.value < 0.05) {
-  cat("SIGNIFICANT difference in data quality between target groups\n")
-} else {
-  cat("No significant difference in data quality between target groups\n")
-}
+data.frame(
+  Test = "t-test quality by target",
+  t_statistic = round(t_test_quality$statistic, 4),
+  p_value = round(t_test_quality$p.value, 4),
+  Significant = ifelse(t_test_quality$p.value < 0.05, "YES", "NO")
+)
 ```
 
 # 10. Missing Data Imputation
@@ -829,8 +792,7 @@ if (sum(is.na(cat_data)) > 0) {
 numeric_vars_to_impute <- c("city_development_index", "training_hours")
 
 # Check for missing values
-cat("Missing values in numeric variables:\n")
-print(colSums(is.na(data_cleaned[, numeric_vars_to_impute])))
+colSums(is.na(data_cleaned[, numeric_vars_to_impute]))
 
 if (sum(is.na(data_cleaned[, numeric_vars_to_impute])) > 0) {
   # Prepare data for MICE (numeric only)
@@ -955,9 +917,7 @@ print(colSums(is.na(data_final)))
 categorical_vars_to_impute
 
 for (var in categorical_vars_to_impute) {
-  cat("\n", strrep("-", 70), "\n")
-  cat("Variable:", var, "\n")
-  cat(strrep("-", 70), "\n")
+  cat("\n**", var, "**\n\n")
   
   # Before imputation (from original data_before_imputation before imputation)
   before_table <- table(data_before_imputation[[var]], useNA = "always")
@@ -994,15 +954,15 @@ for (var in categorical_vars_to_impute) {
       max_diff <- max(prop_diffs, na.rm = TRUE)
       
       # Distribution preservation assessment
-      cat("  Max proportion difference (excluding NA):", round(max_diff, 4), "\n")
+      cat("Max proportion difference:", round(max_diff, 4))
       if (max_diff < 0.02) {
-        cat("  \u2713 EXCELLENT - Distributions virtually unchanged (<2% difference)\n")
+        cat(" - EXCELLENT (<2%)\n")
       } else if (max_diff < 0.05) {
-        cat("  \u2713 GOOD - Minor distribution changes (<5% difference)\n")
+        cat(" - GOOD (<5%)\n")
       } else if (max_diff < 0.10) {
-        cat("  \u26a0 ACCEPTABLE - Moderate distribution changes (<10% difference)\n")
+        cat(" - ACCEPTABLE (<10%)\n")
       } else {
-        cat("  \u2717 WARNING - Large distribution changes (>10% difference)\n")
+        cat(" - WARNING (>10%)\n")
       }
     }
   }
@@ -1076,28 +1036,28 @@ print(numeric_comparison, row.names = FALSE)
 cat(strrep("-", 70), "\n")
 for (i in 1:nrow(numeric_comparison)) {
   row <- numeric_comparison[i, ]
-  cat("\n", row$Variable, ":\n")
+  cat("\n**", row$Variable, "**\n")
   
   if (row$N_Missing_Before > 0) {
-    cat("  Missing values imputed:", row$N_Missing_Before, "\n")
-    cat("  Mean change:", row$Mean_Diff, "(", 
-        round((row$Mean_Diff/row$Mean_Before)*100, 2), "% )\n")
+    cat("Imputed:", row$N_Missing_Before, "values |")
+    cat(" Mean change:", row$Mean_Diff, "(", 
+        round((row$Mean_Diff/row$Mean_Before)*100, 2), "%)")
     
     # Assessment criteria
     mean_change_pct <- abs((row$Mean_Diff / row$Mean_Before) * 100)
     sd_change_pct <- abs(row$SD_Diff_Pct)
     
     if (mean_change_pct < 1 && sd_change_pct < 5) {
-      cat("  \u2713 EXCELLENT - Minimal impact on distribution (<1% mean, <5% SD change)\n")
+      cat(" - EXCELLENT\n")
     } else if (mean_change_pct < 3 && sd_change_pct < 10) {
-      cat("  \u2713 GOOD - Small impact on distribution (<3% mean, <10% SD change)\n")
+      cat(" - GOOD\n")
     } else if (mean_change_pct < 5 && sd_change_pct < 15) {
-      cat("  \u26a0 ACCEPTABLE - Moderate impact on distribution (<5% mean, <15% SD change)\n")
+      cat(" - ACCEPTABLE\n")
     } else {
-      cat("  \u2717 WARNING - Large impact on distribution (>5% mean or >15% SD change)\n")
+      cat(" - WARNING\n")
     }
   } else {
-    cat("  No missing values - no imputation needed\n")
+    cat("No missing values\n")
   }
 }
 
@@ -1129,8 +1089,6 @@ for (var in numeric_vars_to_impute) {
 }
 
 # Create comparison for categorical variable
-cat("\nGenerating bar plots for categorical variables before/after imputation...\n\n")
-
 for (var in categorical_vars_to_impute) {
   # Prepare data (non-NA only for "before")
   before_data <- data.frame(
@@ -1195,11 +1153,12 @@ if (!dir.exists("outputs/figures")) dir.create("outputs/figures")
 
 # Save the cleaned and imputed dataset
 write.csv(data_final, "aug_train_cleaned.csv", row.names = FALSE)
-cat("\nCleaned data saved to: aug_train_cleaned.csv\n")
-
-# Save an R object for faster loading
 saveRDS(data_final, "aug_train_cleaned.rds")
-cat("Cleaned data also saved as RDS object: aug_train_cleaned.rds\n")
+
+data.frame(
+  File = c("aug_train_cleaned.csv", "aug_train_cleaned.rds"),
+  Status = c("Saved", "Saved")
+)
 
 # Save summary statistics for report
 data_prep_summary <- list(

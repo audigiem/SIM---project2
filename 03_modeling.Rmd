@@ -3,11 +3,15 @@ title: "HR Analytics - GLM Modeling"
 author: "Audigier Matteo"
 date: "`r Sys.Date()`"
 output:
-  html_document:
+  # html_document:
+  #   toc: true
+  #   toc_float: true
+  #   code_folding: show
+  #   theme: united
+  pdf_document:
     toc: true
-    toc_float: true
-    code_folding: show
-    theme: united
+    number_sections: true
+    latex_engine: xelatex
 ---
 
 ```{r setup, include=FALSE}
@@ -55,15 +59,15 @@ data_clean <- readRDS("aug_train_cleaned.rds")
 # Load selected features from profiling step
 selected_features <- readRDS("selected_features.rds")
 
-cat("Total observations:", nrow(data_clean), "\n")
-cat("Selected numeric features:", length(selected_features$numeric), "\n")
-cat("Selected categorical features:", length(selected_features$categorical), "\n\n")
+data.frame(
+  Metric = c("Total observations", "Numeric features", "Categorical features"),
+  Value = c(nrow(data_clean), length(selected_features$numeric), length(selected_features$categorical))
+)
 
-cat("Numeric features:\n")
-print(selected_features$numeric)
-
-cat("\nCategorical features:\n")
-print(selected_features$categorical)
+list(
+  Numeric = selected_features$numeric,
+  Categorical = selected_features$categorical
+)
 ```
 
 # 3. Train-Test Split
@@ -71,45 +75,34 @@ print(selected_features$categorical)
 ```{r train-test-split}
 set.seed(123)
 
-cat("=== ADDRESSING CLASS IMBALANCE ===\n\n")
-
 # Check class distribution
 target_dist <- table(data_clean$target)
 target_prop <- prop.table(target_dist)
-
-cat("Original target distribution:\n")
-print(target_dist)
-cat("\nProportions:\n")
-print(round(target_prop, 4))
-
 imbalance_ratio <- target_dist[names(target_dist) == "0"] / target_dist[names(target_dist) == "1"]
-cat("\nImbalance ratio (class 0 : class 1):", round(imbalance_ratio, 2), ":", 1, "\n")
-cat("Dataset is IMBALANCED - this will be addressed through:\n")
-cat("  1. Stratified sampling in train/test split\n")
-cat("  2. Class weights in GLM models\n")
-cat("  3. Careful threshold selection\n\n")
+
+data.frame(
+  Class = names(target_dist),
+  Count = as.numeric(target_dist),
+  Proportion = round(as.numeric(target_prop), 4),
+  Imbalance_Ratio = c(round(imbalance_ratio, 2), 1)
+)
 
 # Create STRATIFIED train/test split (70/30)
-# createDataPartition automatically does stratified sampling
 train_index <- createDataPartition(data_clean$target, p = 0.7, list = FALSE)
 
 train_data <- data_clean[train_index, ]
 test_data <- data_clean[-train_index, ]
 
-cat("=== Data Split (Stratified) ===\n")
-cat("Training set size:", nrow(train_data), "\n")
-cat("Test set size:", nrow(test_data), "\n\n")
-
-cat("Training set target distribution:\n")
-print(table(train_data$target))
-cat("Proportions:", round(prop.table(table(train_data$target)), 4), "\n\n")
-
-cat("Test set target distribution:\n")
-print(table(test_data$target))
-cat("Proportions:", round(prop.table(table(test_data$target)), 4), "\n\n")
+# Split summary
+data.frame(
+  Dataset = c("Training", "Test"),
+  Size = c(nrow(train_data), nrow(test_data)),
+  Target_0 = c(sum(train_data$target == 0), sum(test_data$target == 0)),
+  Target_1 = c(sum(train_data$target == 1), sum(test_data$target == 1)),
+  Prop_1 = round(c(mean(train_data$target), mean(test_data$target)), 4)
+)
 
 # Calculate class weights for imbalanced data
-# Weight = n_samples / (n_classes * n_samples_class)
 n_samples <- nrow(train_data)
 n_class_0 <- sum(train_data$target == 0)
 n_class_1 <- sum(train_data$target == 1)
@@ -117,10 +110,10 @@ n_class_1 <- sum(train_data$target == 1)
 weight_0 <- n_samples / (2 * n_class_0)
 weight_1 <- n_samples / (2 * n_class_1)
 
-cat("Class weights calculated for GLM:\n")
-cat("  Weight for class 0 (not looking):", round(weight_0, 3), "\n")
-cat("  Weight for class 1 (looking):", round(weight_1, 3), "\n")
-cat("These weights will balance the contribution of each class during training.\n")
+data.frame(
+  Class = c("0 (Not looking)", "1 (Looking)"),
+  Weight = round(c(weight_0, weight_1), 3)
+)
 
 # Create weight vector for training data
 train_weights <- ifelse(train_data$target == 1, weight_1, weight_0)
@@ -295,7 +288,6 @@ removed_total <- 0
 
 while (continue_filtering && iteration < max_iterations) {
   iteration <- iteration + 1
-  cat("=== Iteration", iteration, "===\n")
   
   # Calculate Cook's distance - USE CONSERVATIVE THRESHOLD
   cooks_d <- cooks.distance(current_model)
@@ -305,19 +297,17 @@ while (continue_filtering && iteration < max_iterations) {
   n_influential <- length(influential_obs)
   pct_influential <- round(n_influential / nrow(current_data) * 100, 2)
   
-  cat("Influential points:", n_influential, "(", pct_influential, "% of current data)\n")
-  cat("Influential threshold (Cook's D > 1):", influential_threshold, "\n")
+  cat("**Iteration", iteration, ":**", n_influential, "influential points (", pct_influential, "%)\n")
   
   # Check convergence criteria - MORE CONSERVATIVE
   if (n_influential == 0) {
-    cat("✓ Convergence: No more influential points\n")
+    cat("Converged: No more influential points\n\n")
     continue_filtering <- FALSE
   } else if (pct_influential < 2) {  # CHANGED from 1% to 2%
-    cat("✓ Convergence: Less than 2% flagged as influential\n")
+    cat("Converged: < 2% flagged\n\n")
     continue_filtering <- FALSE
   } else {
     # Remove influential points and refit
-    cat("Removing", n_influential, "influential observations...\n")
     current_data <- current_data[-influential_obs, ]
     current_weights <- current_weights[-influential_obs]
     removed_total <- removed_total + n_influential
@@ -332,37 +322,35 @@ while (continue_filtering && iteration < max_iterations) {
     aic_improvement <- aic_history[length(aic_history)] - new_aic
     aic_history <- c(aic_history, new_aic)
     
-    cat("New AIC:", round(new_aic, 2), "\n")
-    cat("AIC improvement:", round(aic_improvement, 2), "\n")
+    cat("AIC:", round(new_aic, 2), "(improvement:", round(aic_improvement, 2), ")\n")
     
     # Check AIC convergence - MORE CONSERVATIVE
     if (aic_improvement < 10) {  # CHANGED from 1 to 10
-      cat("✓ Convergence: AIC improvement < 10 units\n")
+      cat("Converged: AIC improvement < 10\n\n")
       continue_filtering <- FALSE
+    } else {
+      cat("\n")
     }
   }
-  
-  cat("Current data size:", nrow(current_data), "\n")
-  cat("Cumulative removed:", removed_total, "\n\n")
 }
 
 # Final filtered model
 model1_filtered <- current_model
 train_data_filtered1 <- current_data
 
-cat("=== ITERATIVE FILTERING COMPLETE ===\n")
-cat("Total iterations:", iteration, "\n")
-cat("Total observations removed:", removed_total, "\n")
-cat("Final training size:", nrow(train_data_filtered1), "\n")
-cat("Percentage removed:", round(removed_total / nrow(train_data) * 100, 2), "%\n\n")
+data.frame(
+  Metric = c("Iterations", "Removed", "Final size", "% Removed"),
+  Value = c(iteration, removed_total, nrow(train_data_filtered1),
+            paste0(round(removed_total / nrow(train_data) * 100, 2), "%"))
+)
 
-cat("AIC History:\n")
+# AIC History
 aic_df <- data.frame(
   Iteration = 0:(length(aic_history)-1),
-  AIC = aic_history,
-  Improvement = c(NA, -diff(aic_history))
+  AIC = round(aic_history, 2),
+  Improvement = c(NA, round(-diff(aic_history), 2))
 )
-print(aic_df)
+aic_df
 
 # Save AIC evolution plot to outputs/figures
 plot(0:(length(aic_history)-1), aic_history, 
@@ -374,18 +362,14 @@ grid()
 # Final model summary
 summary(model1_filtered)
 
-cat("\n=== Comparison: Original vs Final Filtered Model ===\n")
-cat("Original AIC:", round(AIC(model1), 2), "\n")
-cat("Final AIC:", round(AIC(model1_filtered), 2), "\n")
-# Final model summary
-summary(model1_filtered)
-
-cat("=== Comparison: Original vs Final Filtered Model ===\n")
-cat("Original AIC:", round(AIC(model1), 2), "\n")
-cat("Final AIC:", round(AIC(model1_filtered), 2), "\n")
-cat("Total AIC improvement:", round(AIC(model1) - AIC(model1_filtered), 2), "\n")
-cat("Original Pseudo R²:", round(1 - (model1$deviance / model1$null.deviance), 4), "\n")
-cat("Final Pseudo R²:", round(1 - (model1_filtered$deviance / model1_filtered$null.deviance), 4), "\n")
+data.frame(
+  Model = c("Original", "Filtered", "Improvement"),
+  AIC = c(round(AIC(model1), 2), round(AIC(model1_filtered), 2),
+          round(AIC(model1) - AIC(model1_filtered), 2)),
+  Pseudo_R2 = c(round(1 - (model1$deviance / model1$null.deviance), 4),
+                round(1 - (model1_filtered$deviance / model1_filtered$null.deviance), 4),
+                NA)
+)
 ```
 
 ## 4.5 Model 1 Predictions and Evaluation
@@ -559,7 +543,6 @@ model2 <- model2_step
 ```{r model2-residual-analysis-filtering}
 
 # ==== BEFORE FILTERING: Initial Residual Diagnostics ====
-cat("--- Initial Residual Diagnostics (BEFORE Filtering) ---\n\n")
 
 # Generate diagnostic plots
 par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
@@ -570,18 +553,22 @@ plot(model2, which = c(1, 2, 3, 5))
 residuals2 <- residuals(model2, type = "deviance")
 cooks_d2_initial <- cooks.distance(model2)
 
-cat("=== Initial Residual Analysis Summary (Model 2) ===\n")
-cat("Total observations:", nrow(train_data_filtered1), "\n")
-cat("Max Cook's Distance:", round(max(cooks_d2_initial, na.rm = TRUE), 4), "\n")
-cat("Points with Cook's D > 1:", sum(cooks_d2_initial > 1, na.rm = TRUE), "\n")
-cat("Points with Cook's D > 0.5:", sum(cooks_d2_initial > 0.5, na.rm = TRUE), "\n")
-cat("Points with Cook's D > 4/n:", sum(cooks_d2_initial > 4/nrow(train_data_filtered1), na.rm = TRUE), "\n\n")
+data.frame(
+  Metric = c("Observations", "Max Cook's D", "Cook's D > 1", "Cook's D > 0.5", "Cook's D > 4/n"),
+  Value = c(nrow(train_data_filtered1),
+            round(max(cooks_d2_initial, na.rm = TRUE), 4),
+            sum(cooks_d2_initial > 1, na.rm = TRUE),
+            sum(cooks_d2_initial > 0.5, na.rm = TRUE),
+            sum(cooks_d2_initial > 4/nrow(train_data_filtered1), na.rm = TRUE))
+)
 
-cat("Residual Distribution Statistics:\n")
-cat("  Mean:", round(mean(residuals2, na.rm = TRUE), 4), "\n")
-cat("  SD:", round(sd(residuals2, na.rm = TRUE), 4), "\n")
-cat("  Range: [", round(min(residuals2, na.rm = TRUE), 4), ",", 
-    round(max(residuals2, na.rm = TRUE), 4), "]\n\n")
+data.frame(
+  Statistic = c("Mean", "SD", "Min", "Max"),
+  Residuals = c(round(mean(residuals2, na.rm = TRUE), 4),
+                round(sd(residuals2, na.rm = TRUE), 4),
+                round(min(residuals2, na.rm = TRUE), 4),
+                round(max(residuals2, na.rm = TRUE), 4))
+)
 
 cat("=== ITERATIVE INFLUENTIAL POINTS FILTERING (Model 2) ===\n\n")
 
@@ -598,7 +585,6 @@ removed_total2 <- 0
 
 while (continue_filtering2 && iteration2 < max_iterations2) {
   iteration2 <- iteration2 + 1
-  cat("=== Iteration", iteration2, "===\n")
   
   # Calculate Cook's distance - CONSERVATIVE THRESHOLD
   cooks_d2 <- cooks.distance(current_model2)
@@ -608,18 +594,17 @@ while (continue_filtering2 && iteration2 < max_iterations2) {
   n_influential2 <- length(influential_obs2)
   pct_influential2 <- round(n_influential2 / nrow(current_data2) * 100, 2)
   
-  cat("Influential points:", n_influential2, "(", pct_influential2, "%)\n")
+  cat("**Iteration", iteration2, ":**", n_influential2, "points (", pct_influential2, "%)\n")
   
   # Check convergence - CONSERVATIVE
   if (n_influential2 == 0) {
-    cat("✓ Convergence: No more influential points\n")
+    cat("Converged: No influential points\n\n")
     continue_filtering2 <- FALSE
   } else if (pct_influential2 < 2) {  # CHANGED from 1% to 2%
-    cat("✓ Convergence: Less than 2% flagged\n")
+    cat("Converged: < 2% flagged\n\n")
     continue_filtering2 <- FALSE
   } else {
     # Remove and refit
-    cat("Removing", n_influential2, "observations...\n")
     current_data2 <- current_data2[-influential_obs2, ]
     current_weights2 <- current_weights2[-influential_obs2]
     removed_total2 <- removed_total2 + n_influential2
@@ -632,29 +617,29 @@ while (continue_filtering2 && iteration2 < max_iterations2) {
     aic_improvement2 <- aic_history2[length(aic_history2)] - new_aic2
     aic_history2 <- c(aic_history2, new_aic2)
     
-    cat("New AIC:", round(new_aic2, 2), "| Improvement:", round(aic_improvement2, 2), "\n")
+    cat("AIC:", round(new_aic2, 2), "(improvement:", round(aic_improvement2, 2), ")\n")
     
     # Check AIC convergence - MORE CONSERVATIVE
     if (aic_improvement2 < 10) {  # CHANGED from 1 to 10
-      cat("✓ Convergence: AIC improvement < 10 units\n")
+      cat("Converged: AIC improvement < 10\n\n")
       continue_filtering2 <- FALSE
+    } else {
+      cat("\n")
     }
   }
-  
-  cat("Current size:", nrow(current_data2), "| Removed total:", removed_total2, "\n\n")
 }
 
 model2_filtered <- current_model2
 train_data_filtered2 <- current_data2
 
-cat("=== Model 2 ITERATIVE FILTERING COMPLETE ===\n")
-cat("Iterations:", iteration2, "| Removed:", removed_total2, "\n")
-cat("Final size:", nrow(train_data_filtered2), "\n")
-cat("AIC: Original=", round(AIC(model2), 2), "→ Final=", round(AIC(model2_filtered), 2), 
-    "| Improvement=", round(AIC(model2) - AIC(model2_filtered), 2), "\n\n")
+data.frame(
+  Metric = c("Iterations", "Removed", "Final size", "Original AIC", "Final AIC", "Improvement"),
+  Value = c(iteration2, removed_total2, nrow(train_data_filtered2),
+            round(AIC(model2), 2), round(AIC(model2_filtered), 2),
+            round(AIC(model2) - AIC(model2_filtered), 2))
+)
 
 # ==== AFTER FILTERING: Final Residual Diagnostics ====
-cat("--- Final Residual Diagnostics (AFTER Filtering) ---\n\n")
 
 # Generate diagnostic plots for filtered model
 par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
@@ -665,21 +650,17 @@ plot(model2_filtered, which = c(1, 2, 3, 5))
 residuals2_final <- residuals(model2_filtered, type = "deviance")
 cooks_d2_final <- cooks.distance(model2_filtered)
 
-cat("=== Post-Filtering Residual Analysis Summary (Model 2) ===\n")
-cat("Influential Points After Filtering:\n")
-cat("  Max Cook's Distance:", round(max(cooks_d2_final, na.rm = TRUE), 4), "\n")
-cat("  Points with Cook's D > 1:", sum(cooks_d2_final > 1, na.rm = TRUE), "\n")
-cat("  Points with Cook's D > 0.5:", sum(cooks_d2_final > 0.5, na.rm = TRUE), "\n\n")
-
-cat("Residual Distribution After Filtering:\n")
-cat("  Mean residual:", round(mean(residuals2_final, na.rm = TRUE), 4), "\n")
-cat("  SD residual:", round(sd(residuals2_final, na.rm = TRUE), 4), "\n\n")
-
-cat("=== Improvement Summary (Model 2) ===\n")
-cat("Before Filtering - Max Cook's D:", round(max(cooks_d2_initial, na.rm = TRUE), 4), "\n")
-cat("After Filtering  - Max Cook's D:", round(max(cooks_d2_final, na.rm = TRUE), 4), "\n")
-cat("Observations removed:", removed_total2, "(", 
-    round(removed_total2 / nrow(train_data_filtered1) * 100, 2), "%)\n\n")
+data.frame(
+  Phase = c("Before", "After", "Removed"),
+  Max_Cooks_D = c(round(max(cooks_d2_initial, na.rm = TRUE), 4),
+                  round(max(cooks_d2_final, na.rm = TRUE), 4),
+                  NA),
+  Points_D_gt_1 = c(sum(cooks_d2_initial > 1, na.rm = TRUE),
+                    sum(cooks_d2_final > 1, na.rm = TRUE),
+                    NA),
+  Observations = c(NA, NA, paste0(removed_total2, " (",
+                   round(removed_total2 / nrow(train_data_filtered1) * 100, 2), "%)"))
+)
 
 summary(model2_filtered)
 ```
@@ -790,8 +771,7 @@ coef_summary <- summary(model2_filtered)$coefficients
 significant_vars <- rownames(coef_summary)[coef_summary[, "Pr(>|z|)"] < 0.05]
 significant_vars <- significant_vars[significant_vars != "(Intercept)"]
 
-cat("Significant variables in Model 2 (p < 0.05):\n")
-print(significant_vars)
+cat("**Significant variables (p < 0.05):**", length(significant_vars), "\n\n")
 
 # For interactions, use the original variable names (not factor levels)
 # Extract base variable names
@@ -803,8 +783,11 @@ base_vars <- unique(sapply(strsplit(significant_vars, split = "(?=[A-Z])|(?<=\\d
 top_numeric <- selected_features$numeric
 top_categorical <- selected_features$categorical[1:min(3, length(selected_features$categorical))]
 
-cat("Numeric:", paste(top_numeric, collapse = ", "), "\n")
-cat("Categorical:", paste(top_categorical, collapse = ", "), "\n")
+data.frame(
+  Type = c("Numeric", "Categorical"),
+  Variables = c(paste(top_numeric, collapse = ", "), 
+                paste(top_categorical, collapse = ", "))
+)
 ```
 
 ## 6.2 Build Model with Selected Interactions
@@ -828,8 +811,7 @@ interaction_formula <- as.formula(paste(
   }), collapse = " + ")
 ))
 
-cat("Formula (main effects + interactions):\n")
-cat(deparse(interaction_formula), "\n\n")
+cat("Formula: main effects + selected interactions\n\n")
 
 # Fit model
 model3 <- glm(interaction_formula, 
@@ -843,10 +825,11 @@ if (!model3$converged) {
 
 summary(model3)
 
-cat("\n=== Model Fit Statistics ===\n")
-cat("AIC:", AIC(model3), "\n")
-cat("BIC:", BIC(model3), "\n")
-cat("Pseudo R-squared:", 1 - (model3$deviance / model3$null.deviance), "\n")
+data.frame(
+  Metric = c("AIC", "BIC", "Pseudo R²"),
+  Value = c(AIC(model3), BIC(model3), 
+            1 - (model3$deviance / model3$null.deviance))
+)
 ```
 
 ## 6.3 Interaction Term Diagnostics (Critical Quality Check)
@@ -879,14 +862,10 @@ print(interaction_check)
 sparse_cells <- interaction_check %>% filter(n < 30)
 
 if (nrow(sparse_cells) > 0) {
-  cat("\n WARNING: ", nrow(sparse_cells), " cells with < 30 observations detected!\n\n", sep = "")
-  cat("Sparse cells:\n")
+  cat("\n**WARNING:**", nrow(sparse_cells), "cells with < 30 observations\n\n")
   print(sparse_cells)
-  cat("\nThese sparse cells may produce:\n")
-  cat("  -  Extreme odds ratios (OR > 100 or OR < 0.01)\n")
-  cat("  -  Wide confidence intervals\n")
-  cat("  -  Numerical instability in model estimates\n\n")
-  cat("RECOMMENDATION: Consider collapsing company size categories or simplifying interactions\n\n")
+  cat("\nSparse cells may produce extreme odds ratios and numerical instability\n")
+  cat("Consider collapsing company size categories or simplifying interactions\n\n")
 } else {
   cat("\n✓ All interaction cells have adequate sample sizes (n >= 30)\n\n")
 }
@@ -896,13 +875,10 @@ perfect_sep <- interaction_check %>%
   filter(n_target_1 == 0 | n_target_0 == 0)
 
 if (nrow(perfect_sep) > 0) {
-  cat("  CRITICAL: Perfect/quasi-perfect separation detected in ", nrow(perfect_sep), " cells!\n\n", sep = "")
+  cat("**CRITICAL:** Perfect separation in", nrow(perfect_sep), "cells\n\n")
   print(perfect_sep)
-  cat("\nPerfect separation causes:\n")
-  cat("  -  Infinite or extremely large coefficients\n")
-  cat("  -  Odds ratios in the millions\n")
-  cat("  -  Model convergence issues\n\n")
-  cat("ACTION REQUIRED: These interaction terms should be removed or categories collapsed\n\n")
+  cat("\nPerfect separation causes infinite coefficients and convergence issues\n")
+  cat("ACTION: Remove these interaction terms or collapse categories\n\n")
 } else {
   cat("✓ No perfect separation detected\n\n")
 }
@@ -922,24 +898,22 @@ cat("\n=== Stepwise Selection for Model 3 ===\n\n")
 # Perform stepwise selection
 model3_step <- stepAIC(model3, direction = "both", trace = 0)
 
-cat("Variables retained after stepwise selection:\n")
-print(names(coef(model3_step)))
+cat("**Variables retained:**", length(names(coef(model3_step))), "\n\n")
 
 summary(model3_step)
 
-cat("\n=== Model Comparison ===\n")
-cat("Model 2 AIC:", AIC(model2_filtered), "\n")
-cat("Model 3 (full) AIC:", AIC(model3), "\n")
-cat("Model 3 (stepwise) AIC:", AIC(model3_step), "\n")
+data.frame(
+  Model = c("Model 2", "Model 3 (full)", "Model 3 (stepwise)"),
+  AIC = c(AIC(model2_filtered), AIC(model3), AIC(model3_step)),
+  BIC = c(BIC(model2_filtered), BIC(model3), BIC(model3_step))
+)
 
 # Check for extreme odds ratios after stepwise
 coef_names <- names(coef(model3_step))
 interaction_terms <- coef_names[grepl(":", coef_names)]
 
 if (length(interaction_terms) > 0) {
-  cat("\n=== POST-STEPWISE INTERACTION CHECK ===\n")
-  cat("Interaction terms retained:\n")
-  print(interaction_terms)
+  cat("\n**Interaction terms retained:**", length(interaction_terms), "\n\n")
   
   # Get coefficients and odds ratios for interactions
   coef_summary <- summary(model3_step)$coefficients
@@ -954,16 +928,13 @@ if (length(interaction_terms) > 0) {
     extreme_ors <- interaction_df %>% filter(OR > 100 | OR < 0.01)
     
     if (nrow(extreme_ors) > 0) {
-      cat("\n  WARNING: Extreme odds ratios detected in interaction terms:\n\n")
+      cat("**WARNING:** Extreme odds ratios detected\n\n")
       print(extreme_ors[, c("Variable", "OR", "Estimate", "Pr(>|z|)")])
-      cat("\nThese extreme values suggest numerical instability.\n")
-      cat("Interpretation of these interactions should be cautious.\n\n")
+      cat("\nInterpretation of these interactions should be cautious\n\n")
     } else {
-      cat("\n✓ All retained interaction terms have reasonable odds ratios\n\n")
+      cat("✓ All interaction terms have reasonable odds ratios\n\n")
     }
   }
-  
-  cat("(Complex interaction visualization - see detailed interpretation below)\n")
 } else {
   cat("\nNo interaction terms retained in final model\n")
 }
@@ -977,37 +948,31 @@ model3 <- model3_step
 ```{r model3-residual-analysis-filtering}
 
 # ==== BEFORE FILTERING: Initial Residual Diagnostics ====
-cat("--- Initial Residual Diagnostics (BEFORE Filtering) ---\n\n")
 
 # Generate diagnostic plots
 par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
 plot(model3, which = c(1, 2, 3, 5))
 
-cat("Diagnostic plots saved: model3_residuals_before_filtering.png\n\n")
-
 # Calculate and report key diagnostics
 residuals3 <- residuals(model3, type = "deviance")
 cooks_d3_initial <- cooks.distance(model3)
 
-cat("=== Initial Residual Analysis Summary (Model 3 with Interactions) ===\n")
-cat("Total observations:", nrow(train_data_filtered2), "\n")
-cat("Model complexity:", length(coef(model3)), "parameters\n")
-cat("Max Cook's Distance:", round(max(cooks_d3_initial, na.rm = TRUE), 4), "\n")
-cat("Points with Cook's D > 1:", sum(cooks_d3_initial > 1, na.rm = TRUE), "\n")
-cat("Points with Cook's D > 0.5:", sum(cooks_d3_initial > 0.5, na.rm = TRUE), "\n")
-cat("Points with Cook's D > 4/n:", sum(cooks_d3_initial > 4/nrow(train_data_filtered2), na.rm = TRUE), "\n\n")
+data.frame(
+  Metric = c("Observations", "Parameters", "Max Cook's D", "Cook's D > 1", "Cook's D > 0.5"),
+  Value = c(nrow(train_data_filtered2),
+            length(coef(model3)),
+            round(max(cooks_d3_initial, na.rm = TRUE), 4),
+            sum(cooks_d3_initial > 1, na.rm = TRUE),
+            sum(cooks_d3_initial > 0.5, na.rm = TRUE))
+)
 
-cat("Residual Distribution Statistics:\n")
-cat("  Mean:", round(mean(residuals3, na.rm = TRUE), 4), "\n")
-cat("  SD:", round(sd(residuals3, na.rm = TRUE), 4), "\n")
-cat("  Range: [", round(min(residuals3, na.rm = TRUE), 4), ",", 
-    round(max(residuals3, na.rm = TRUE), 4), "]\n\n")
-
-cat("Note: More complex models (with interactions) may show different residual patterns.\n")
-cat("Conservative filtering (Cook's D > 1) prevents overfitting.\n\n")
-
-cat(strrep("=", 70), "\n")
-cat("=== ITERATIVE INFLUENTIAL POINTS FILTERING (Model 3) ===\n\n")
+data.frame(
+  Statistic = c("Mean", "SD", "Min", "Max"),
+  Residuals = c(round(mean(residuals3, na.rm = TRUE), 4),
+                round(sd(residuals3, na.rm = TRUE), 4),
+                round(min(residuals3, na.rm = TRUE), 4),
+                round(max(residuals3, na.rm = TRUE), 4))
+)
 
 # Initialize
 current_data3 <- train_data_filtered2
@@ -1021,7 +986,6 @@ removed_total3 <- 0
 
 while (continue_filtering3 && iteration3 < max_iterations3) {
   iteration3 <- iteration3 + 1
-  cat("=== Iteration", iteration3, "===\n")
   
   cooks_d3 <- cooks.distance(current_model3)
   influential_threshold3 <- 1  # CHANGED from 4/n to 1
@@ -1030,16 +994,15 @@ while (continue_filtering3 && iteration3 < max_iterations3) {
   n_influential3 <- length(influential_obs3)
   pct_influential3 <- round(n_influential3 / nrow(current_data3) * 100, 2)
   
-  cat("Influential points:", n_influential3, "(", pct_influential3, "%)\n")
+  cat("**Iteration", iteration3, ":**", n_influential3, "points (", pct_influential3, "%)\n")
   
   if (n_influential3 == 0) {
-    cat("✓ Convergence: No more influential points\n")
+    cat("Converged: No influential points\n\n")
     continue_filtering3 <- FALSE
   } else if (pct_influential3 < 2) {  # CHANGED from 1% to 2%
-    cat("✓ Convergence: Less than 2% flagged\n")
+    cat("Converged: < 2% flagged\n\n")
     continue_filtering3 <- FALSE
   } else {
-    cat("Removing", n_influential3, "observations...\n")
     current_data3 <- current_data3[-influential_obs3, ]
     current_weights3 <- current_weights3[-influential_obs3]
     removed_total3 <- removed_total3 + n_influential3
@@ -1052,54 +1015,48 @@ while (continue_filtering3 && iteration3 < max_iterations3) {
     aic_improvement3 <- aic_history3[length(aic_history3)] - new_aic3
     aic_history3 <- c(aic_history3, new_aic3)
     
-    cat("New AIC:", round(new_aic3, 2), "| Improvement:", round(aic_improvement3, 2), "\n")
+    cat("AIC:", round(new_aic3, 2), "(improvement:", round(aic_improvement3, 2), ")\n")
     
     if (aic_improvement3 < 10) {  # CHANGED from 1 to 10
-      cat("✓ Convergence: AIC improvement < 10 units\n")
+      cat("Converged: AIC improvement < 10\n\n")
       continue_filtering3 <- FALSE
+    } else {
+      cat("\n")
     }
   }
-  
-  cat("Current size:", nrow(current_data3), "| Removed total:", removed_total3, "\n\n")
 }
 
 model3_final <- current_model3
 train_data_filtered3 <- current_data3
 
-cat("=== Model 3 ITERATIVE FILTERING COMPLETE ===\n")
-cat("Iterations:", iteration3, "| Removed:", removed_total3, "\n")
-cat("Final size:", nrow(train_data_filtered3), "\n")
-cat("AIC: Original=", round(AIC(model3), 2), "→ Final=", round(AIC(model3_final), 2), 
-    "| Improvement=", round(AIC(model3) - AIC(model3_final), 2), "\n\n")
+data.frame(
+  Metric = c("Iterations", "Removed", "Final size", "Original AIC", "Final AIC", "Improvement"),
+  Value = c(iteration3, removed_total3, nrow(train_data_filtered3),
+            round(AIC(model3), 2), round(AIC(model3_final), 2),
+            round(AIC(model3) - AIC(model3_final), 2))
+)
 
 # ==== AFTER FILTERING: Final Residual Diagnostics ====
-cat("--- Final Residual Diagnostics (AFTER Filtering) ---\n\n")
 
 # Generate diagnostic plots for filtered model
 par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
 plot(model3_final, which = c(1, 2, 3, 5))
 
-cat("Diagnostic plots saved: model3_residuals_after_filtering.png\n\n")
-
 # Calculate post-filtering diagnostics
 residuals3_final <- residuals(model3_final, type = "deviance")
 cooks_d3_final <- cooks.distance(model3_final)
 
-cat("=== Post-Filtering Residual Analysis Summary (Model 3) ===\n")
-cat("Influential Points After Filtering:\n")
-cat("  Max Cook's Distance:", round(max(cooks_d3_final, na.rm = TRUE), 4), "\n")
-cat("  Points with Cook's D > 1:", sum(cooks_d3_final > 1, na.rm = TRUE), "\n")
-cat("  Points with Cook's D > 0.5:", sum(cooks_d3_final > 0.5, na.rm = TRUE), "\n\n")
-
-cat("Residual Distribution After Filtering:\n")
-cat("  Mean residual:", round(mean(residuals3_final, na.rm = TRUE), 4), "\n")
-cat("  SD residual:", round(sd(residuals3_final, na.rm = TRUE), 4), "\n\n")
-
-cat("=== Improvement Summary (Model 3) ===\n")
-cat("Before Filtering - Max Cook's D:", round(max(cooks_d3_initial, na.rm = TRUE), 4), "\n")
-cat("After Filtering  - Max Cook's D:", round(max(cooks_d3_final, na.rm = TRUE), 4), "\n")
-cat("Observations removed:", removed_total3, "(", 
-    round(removed_total3 / nrow(train_data_filtered2) * 100, 2), "%)\n\n")
+data.frame(
+  Phase = c("Before", "After", "Removed"),
+  Max_Cooks_D = c(round(max(cooks_d3_initial, na.rm = TRUE), 4),
+                  round(max(cooks_d3_final, na.rm = TRUE), 4),
+                  NA),
+  Points_D_gt_1 = c(sum(cooks_d3_initial > 1, na.rm = TRUE),
+                    sum(cooks_d3_final > 1, na.rm = TRUE),
+                    NA),
+  Observations = c(NA, NA, paste0(removed_total3, " (",
+                   round(removed_total3 / nrow(train_data_filtered2) * 100, 2), "%)"))
+)
 
 # === Final Residual Patterns Assessment ===\n")
 # All three models now have:\n")
@@ -1213,24 +1170,20 @@ model3_results <- list(
 cat("=== 1. Likelihood Ratio Tests (Nested Models) ===\n\n")
 
 # Test Model 1 vs Model 2
-cat("Test 1: Model 1 (Numeric) vs Model 2 (+ Categorical)\n")
+cat("**Test 1: Model 1 vs Model 2**\n")
 lrt_1_vs_2 <- lrtest(model1_filtered, model2_filtered)
 print(lrt_1_vs_2)
-if (lrt_1_vs_2$`Pr(>Chisq)`[2] < 0.05) {
-  cat("→ Model 2 is significantly better than Model 1 (p < 0.05)\n\n")
-} else {
-  cat("→ No significant improvement from Model 1 to Model 2\n\n")
-}
+cat(ifelse(lrt_1_vs_2$`Pr(>Chisq)`[2] < 0.05, 
+           "Model 2 significantly better (p < 0.05)\n\n",
+           "No significant improvement\n\n"))
 
 # Test Model 2 vs Model 3
-cat("Test 2: Model 2 (Main Effects) vs Model 3 (+ Interactions)\n")
+cat("**Test 2: Model 2 vs Model 3**\n")
 lrt_2_vs_3 <- lrtest(model2_filtered, model3_final)
 print(lrt_2_vs_3)
-if (lrt_2_vs_3$`Pr(>Chisq)`[2] < 0.05) {
-  cat("→ Model 3 is significantly better than Model 2 (p < 0.05)\n\n")
-} else {
-  cat("→ No significant improvement from Model 2 to Model 3\n\n")
-}
+cat(ifelse(lrt_2_vs_3$`Pr(>Chisq)`[2] < 0.05,
+           "Model 3 significantly better (p < 0.05)\n\n",
+           "No significant improvement\n\n"))
 
 # 2. Deviance Analysis and Interpretation
 cat("=== 2. Deviance Analysis ===\n\n")
@@ -1256,44 +1209,30 @@ deviance_df$Pct_Deviance_Explained <- round(deviance_df$Deviance_Explained / dev
 
 print(deviance_df)
 
-cat("\nInterpretation:\n")
-cat("- Higher % deviance explained = better model fit\n")
-cat("- Model 3 explains", deviance_df$Pct_Deviance_Explained[3], "% of null deviance\n\n")
+cat("\n**Best:** Model", which.max(deviance_df$Pct_Deviance_Explained), 
+    "explains", max(deviance_df$Pct_Deviance_Explained), "% of deviance\n\n")
 
 # 3. ROC Curve Comparison Test (DeLong test)
 cat("=== 3. ROC Curve Comparison (DeLong Test) ===\n\n")
 
 # DeLong test for ROC curves
-cat("DeLong test: Model 1 vs Model 2\n")
+cat("**DeLong test: Model 1 vs Model 2**\n")
 delong_1_2 <- roc.test(roc1, roc2, method = "delong")
 print(delong_1_2)
-if (delong_1_2$p.value < 0.05) {
-  cat("→ AUCs are significantly different (p < 0.05)\n\n")
-} else {
-  cat("→ No significant difference in AUCs\n\n")
-}
+cat(ifelse(delong_1_2$p.value < 0.05, "AUCs significantly different\n\n", "No significant difference\n\n"))
 
-cat("DeLong test: Model 2 vs Model 3\n")
+cat("**DeLong test: Model 2 vs Model 3**\n")
 delong_2_3 <- roc.test(roc2, roc3, method = "delong")
 print(delong_2_3)
-if (delong_2_3$p.value < 0.05) {
-  cat("→ AUCs are significantly different (p < 0.05)\n\n")
-} else {
-  cat("→ No significant difference in AUCs\n\n")
-}
+cat(ifelse(delong_2_3$p.value < 0.05, "AUCs significantly different\n\n", "No significant difference\n\n"))
 
-cat("DeLong test: Model 1 vs Model 3\n")
+cat("**DeLong test: Model 1 vs Model 3**\n")
 delong_1_3 <- roc.test(roc1, roc3, method = "delong")
 print(delong_1_3)
-if (delong_1_3$p.value < 0.05) {
-  cat("→ AUCs are significantly different (p < 0.05)\n\n")
-} else {
-  cat("→ No significant difference in AUCs\n\n")
-}
+cat(ifelse(delong_1_3$p.value < 0.05, "AUCs significantly different\n\n", "No significant difference\n\n"))
 
 # 4. Calibration Plots
 cat("=== 4. Calibration Plots ===\n\n")
-cat("Calibration assesses how well predicted probabilities match observed frequencies\n\n")
 
 # Function to create calibration data
 create_calibration_data <- function(actual, predicted, n_bins = 10) {
@@ -1368,7 +1307,6 @@ par(mfrow = c(1, 1))
 
 # 5. Precision-Recall Curves (important for imbalanced data!)
 cat("=== 5. Precision-Recall Curves ===\n\n")
-cat("PR curves are more informative than ROC for imbalanced datasets\n\n")
 
 # Calculate precision and recall at different thresholds
 calc_pr <- function(actual, predicted) {
@@ -1524,12 +1462,14 @@ write.csv(comparison_df, "outputs/model_comparison_detailed.csv", row.names = FA
 cat("\nDetailed comparison table saved to: outputs/model_comparison_detailed.csv\n\n")
 
 # Identify best model for each metric
-cat("=== BEST MODEL BY METRIC ===\n")
-cat("Lowest AIC:", comparison_df$Model[which.min(comparison_df$AIC)], "\n")
-cat("Lowest BIC:", comparison_df$Model[which.min(comparison_df$BIC)], "\n")
-cat("Highest AUC:", comparison_df$Model[which.max(comparison_df$AUC)], "\n")
-cat("Highest F1 Score:", comparison_df$Model[which.max(comparison_df$F1_Score)], "\n")
-cat("Highest Balanced Accuracy:", comparison_df$Model[which.max(comparison_df$Balanced_Accuracy)], "\n\n")
+data.frame(
+  Metric = c("Lowest AIC", "Lowest BIC", "Highest AUC", "Highest F1", "Highest Balanced Acc"),
+  Best_Model = c(comparison_df$Model[which.min(comparison_df$AIC)],
+                 comparison_df$Model[which.min(comparison_df$BIC)],
+                 comparison_df$Model[which.max(comparison_df$AUC)],
+                 comparison_df$Model[which.max(comparison_df$F1_Score)],
+                 comparison_df$Model[which.max(comparison_df$Balanced_Accuracy)])
+)
 
 # Visualize comparison (enhanced version)
 png("outputs/figures/comprehensive_model_comparison.png", width = 1400, height = 1000, res = 120)
@@ -1626,11 +1566,12 @@ norm_aic <- 1 - ((comparison_df$AIC - min(comparison_df$AIC)) / (max(comparison_
 comparison_df$Composite_Score <- (norm_auc + norm_f1 + norm_bal_acc + norm_aic) / 4
 
 best_model_idx <- which.max(comparison_df$Composite_Score)
-cat("Based on composite score, the best model is:", comparison_df$Model[best_model_idx], "\n")
-cat("Composite Score:", round(comparison_df$Composite_Score[best_model_idx], 4), "\n\n")
 
-cat("All models composite scores:\n")
-print(comparison_df[, c("Model", "Composite_Score")])
+data.frame(
+  Model = comparison_df$Model,
+  Composite_Score = round(comparison_df$Composite_Score, 4),
+  Best = ifelse(1:nrow(comparison_df) == best_model_idx, "<-- BEST", "")
+)
 
 # Store final model
 if (best_model_idx == 1) {
@@ -2041,18 +1982,17 @@ cat("=== Confusion Matrix with Optimal Threshold ===\n")
 print(conf_matrix_optimal)
 
 # Compare thresholds
-cat("\n=== Threshold Comparison ===\n")
-cat("\nThreshold = 0.5:\n")
-cat("Accuracy:", conf_matrix3$overall["Accuracy"], "\n")
-cat("Sensitivity:", conf_matrix3$byClass["Sensitivity"], "\n")
-cat("Specificity:", conf_matrix3$byClass["Specificity"], "\n")
-cat("F1 Score:", conf_matrix3$byClass["F1"], "\n")
-
-cat("\nOptimal Threshold =", optimal_threshold, ":\n")
-cat("Accuracy:", conf_matrix_optimal$overall["Accuracy"], "\n")
-cat("Sensitivity:", conf_matrix_optimal$byClass["Sensitivity"], "\n")
-cat("Specificity:", conf_matrix_optimal$byClass["Specificity"], "\n")
-cat("F1 Score:", conf_matrix_optimal$byClass["F1"], "\n")
+data.frame(
+  Metric = c("Accuracy", "Sensitivity", "Specificity", "F1 Score"),
+  Threshold_0.5 = c(conf_matrix3$overall["Accuracy"],
+                    conf_matrix3$byClass["Sensitivity"],
+                    conf_matrix3$byClass["Specificity"],
+                    conf_matrix3$byClass["F1"]),
+  Optimal = c(conf_matrix_optimal$overall["Accuracy"],
+              conf_matrix_optimal$byClass["Sensitivity"],
+              conf_matrix_optimal$byClass["Specificity"],
+              conf_matrix_optimal$byClass["F1"])
+)
 ```
 
 ## 9.1 Model Interpretation for HR Decision-Making
@@ -2100,17 +2040,13 @@ if (nrow(key_main_effects) > 0) {
     ci_high <- rel_exp$CI_upper[1]
     
     cat("1. RELEVANT EXPERIENCE (Career Switchers):\n")
-    if (or_val > 1) {
-      cat("   Finding: Candidates WITHOUT relevant experience have", 
-          round((or_val - 1) * 100), "% HIGHER odds of leaving\n")
-    } else {
-      cat("   Finding: Candidates WITH relevant experience have", 
-          round((1 - or_val) * 100), "% LOWER odds of leaving\n")
-    }
-    cat("   Odds Ratio:", round(or_val, 2), 
-        " (95% CI:", round(ci_low, 2), "-", round(ci_high, 2), ")\n")
-    cat("   Interpretation: Career switchers are actively job hunting\n")
-    cat("   Business Impact: Screen career switchers carefully - they're high flight risk\n\n")
+    direction <- ifelse(or_val > 1,
+                       paste0("WITHOUT relevant experience: ", round((or_val - 1) * 100), "% HIGHER odds"),
+                       paste0("WITH relevant experience: ", round((1 - or_val) * 100), "% LOWER odds"))
+    
+    cat("   Finding:", direction, "| OR:", round(or_val, 2), 
+        "(95% CI:", round(ci_low, 2), "-", round(ci_high, 2), ")\n")
+    cat("   Impact: Career switchers = high flight risk; screen carefully\n\n")
   }
   
   # 2. Education Level
@@ -2125,18 +2061,14 @@ if (nrow(key_main_effects) > 0) {
       ci_low <- edu_effects$CI_lower[i]
       ci_high <- edu_effects$CI_upper[i]
       
-      if (or_val < 1) {
-        cat("   - ", edu_level, ": ", round((1 - or_val) * 100), 
-            "% LESS likely to leave vs baseline\n", sep = "")
-      } else {
-        cat("   - ", edu_level, ": ", round((or_val - 1) * 100), 
-            "% MORE likely to leave vs baseline\n", sep = "")
-      }
-      cat("     OR:", round(or_val, 2), 
-          " (95% CI:", round(ci_low, 2), "-", round(ci_high, 2), ")\n")
+      direction <- ifelse(or_val < 1, 
+                         paste0(round((1 - or_val) * 100), "% LESS likely"),
+                         paste0(round((or_val - 1) * 100), "% MORE likely"))
+      
+      cat("   -", edu_level, ":", direction, "| OR:", round(or_val, 2), 
+          "(95% CI:", round(ci_low, 2), "-", round(ci_high, 2), ")\n")
     }
-    cat("   Interpretation: Education level affects job market mobility\n")
-    cat("   Business Impact: Adjust training investment based on education profile\n\n")
+    cat("   Impact: Education level affects job mobility; adjust training investment accordingly\n\n")
   }
   
   # 3. University Enrollment
@@ -2149,16 +2081,13 @@ if (nrow(key_main_effects) > 0) {
       enroll_status <- sub("enrolled_university", "", enroll_var)
       or_val <- enroll_effects$OR[i]
       
-      if (or_val > 1) {
-        cat("   - ", enroll_status, ": ", round((or_val - 1) * 100), 
-            "% MORE likely to leave\n", sep = "")
-      } else {
-        cat("   - ", enroll_status, ": ", round((1 - or_val) * 100), 
-            "% LESS likely to leave\n", sep = "")
-      }
+      direction <- ifelse(or_val > 1,
+                         paste0(round((or_val - 1) * 100), "% MORE likely"),
+                         paste0(round((1 - or_val) * 100), "% LESS likely"))
+      
+      cat("   -", enroll_status, ":", direction, "\n")
     }
-    cat("   Interpretation: Active learners seek better opportunities\n")
-    cat("   Business Impact: Students in programs = high risk group\n\n")
+    cat("   Impact: Active learners seek opportunities; students = high risk\n\n")
   }
   
   # 4. Company Type
@@ -2171,16 +2100,13 @@ if (nrow(key_main_effects) > 0) {
       comp_type <- sub("company_type", "", comp_var)
       or_val <- comp_effects$OR[i]
       
-      if (or_val > 1) {
-        cat("   - ", comp_type, ": ", round((or_val - 1) * 100), 
-            "% MORE likely to leave vs baseline\n", sep = "")
-      } else {
-        cat("   - ", comp_type, ": ", round((1 - or_val) * 100), 
-            "% LESS likely to leave vs baseline\n", sep = "")
-      }
+      direction <- ifelse(or_val > 1,
+                         paste0(round((or_val - 1) * 100), "% MORE likely"),
+                         paste0(round((1 - or_val) * 100), "% LESS likely"))
+      
+      cat("   -", comp_type, ":", direction, "\n")
     }
-    cat("   Interpretation: Company sector influences retention\n")
-    cat("   Business Impact: Sector-specific retention strategies needed\n\n")
+    cat("   Impact: Sector influences retention; sector-specific strategies needed\n\n")
   }
   
 } else {
@@ -2195,20 +2121,11 @@ if (nrow(interaction_effects_valid) > 0) {
     filter(grepl("city_development_index.*company_size", Variable))
   
   if (nrow(cdi_comp_interactions) > 0) {
-    cat("Key Interaction: City Development x Company Size\n\n")
-    cat("What this means in plain language:\n")
-    cat("  The effect of city development on job change depends on company size.\n\n")
-    
-    cat("Business Explanation:\n")
-    cat("  -  In SMALL companies (<100): Low-CDI cities → HIGHER attrition risk\n")
-    cat("    Reason: Limited local opportunities, candidates eager to leave\n\n")
-    cat("  -  In LARGE companies (1000+): Low-CDI cities → LOWER attrition risk\n")
-    cat("    Reason: Already in best local option, less motivated to leave\n\n")
-    
-    cat("Practical Implication:\n")
-    cat("  Location-based risk assessment must consider BOTH city AND company size.\n")
-    cat("  A candidate in a low-development city isn't automatically high-risk -\n")
-    cat("  it depends on whether they work for a large or small company!\n\n")
+    cat("Key Interaction: City Development x Company Size\n")
+    cat("  The effect of city development depends on company size:\n")
+    cat("  - Small companies (<100) in low-CDI cities → HIGHER attrition\n")
+    cat("  - Large companies (1000+) in low-CDI cities → LOWER attrition\n")
+    cat("  Implication: Location risk assessment must consider BOTH factors\n\n")
   }
   
   # Note about other interactions
@@ -2264,52 +2181,31 @@ if (nrow(interaction_effects_valid) > 0) {
 
 
 
-cat("\n=== ADDITIONAL DETAILED STATISTICS (For Reference) ===\n\n")
+cat("\n=== Strong Effects (OR > 1.5 or < 0.67) ===\n\n")
 
 # Recalculate for backward compatibility
-strong_positive <- sig_coefs_df[sig_coefs_df$OR > 1.5, ]
-strong_negative <- sig_coefs_df[sig_coefs_df$OR < 0.67, ]
+strong_positive <- sig_coefs_df[sig_coefs_df$OR > 1.5 & sig_coefs_df$OR < 100, ]
+strong_negative <- sig_coefs_df[sig_coefs_df$OR < 0.67 & sig_coefs_df$OR > 0.01, ]
 
-cat("Variables that INCREASE likelihood of job change (OR > 1.5):\n")
 if (nrow(strong_positive) > 0) {
   strong_positive <- strong_positive[order(strong_positive$OR, decreasing = TRUE), ]
-  
-  # Filter out extreme values that indicate numerical problems
-  strong_positive_valid <- strong_positive %>% filter(OR < 100)
-  
-  if (nrow(strong_positive_valid) > 0) {
-    for (i in 1:min(10, nrow(strong_positive_valid))) {
-      pct_increase <- round((strong_positive_valid$OR[i] - 1) * 100, 1)
-      cat("   - ", strong_positive_valid$Variable[i], 
-          "→ Increases odds by", pct_increase, "%",
-          " (OR =", round(strong_positive_valid$OR[i], 2), ")\n")
-    }
-  } else {
-    cat("   (Extreme values excluded due to numerical instability)\n")
-  }
+  cat("Variables INCREASING likelihood (OR > 1.5):\n")
+  strong_positive_display <- head(strong_positive, 10)
+  strong_positive_display$Effect <- paste0("+", round((strong_positive_display$OR - 1) * 100, 1), "%")
+  print(strong_positive_display[, c("Variable", "OR", "Effect")])
 } else {
-  cat("   None with OR > 1.5\n")
+  cat("No variables with OR > 1.5\n")
 }
 
-cat("\nVariables that DECREASE likelihood of job change (OR < 0.67):\n")
+cat("\n")
 if (nrow(strong_negative) > 0) {
   strong_negative <- strong_negative[order(strong_negative$OR), ]
-  
-  # Filter out extreme values
-  strong_negative_valid <- strong_negative %>% filter(OR > 0.01)
-  
-  if (nrow(strong_negative_valid) > 0) {
-    for (i in 1:min(10, nrow(strong_negative_valid))) {
-      pct_decrease <- round((1 - strong_negative_valid$OR[i]) * 100, 1)
-      cat("   - ", strong_negative_valid$Variable[i], 
-          "→ Decreases odds by", pct_decrease, "%",
-          " (OR =", round(strong_negative_valid$OR[i], 2), ")\n")
-    }
-  } else {
-    cat("   (Extreme values excluded due to numerical instability)\n")
-  }
+  cat("Variables DECREASING likelihood (OR < 0.67):\n")
+  strong_negative_display <- head(strong_negative, 10)
+  strong_negative_display$Effect <- paste0("-", round((1 - strong_negative_display$OR) * 100, 1), "%")
+  print(strong_negative_display[, c("Variable", "OR", "Effect")])
 } else {
-  cat("   None with OR < 0.67\n")
+  cat("No variables with OR < 0.67\n")
 }
 
 
@@ -2346,66 +2242,53 @@ fn <- cm[1, 2]  # False negatives: missed leavers
 
 cat("Using optimal threshold (", round(optimal_threshold, 2), "):\n\n", sep = "")
 
-cat("   True Positives (correctly identified leavers):", tp, "\n")
-cat("   False Positives (false alarms):", fp, "\n")
-cat("   True Negatives (correctly identified stayers):", tn, "\n")
-cat("   False Negatives (missed opportunities):", fn, "\n\n")
+data.frame(
+  Metric = c("True Positives", "False Positives", "True Negatives", "False Negatives",
+             "Precision", "Recall"),
+  Value = c(tp, fp, tn, fn,
+            paste0(round(tp / (tp + fp) * 100, 1), "%"),
+            paste0(round(tp / (tp + fn) * 100, 1), "%")),
+  Interpretation = c("Correctly identified leavers", "False alarms", 
+                     "Correctly identified stayers", "Missed opportunities",
+                     "Of flagged candidates, this % actually leave",
+                     "Of actual leavers, we identify this %")
+)
 
-cat("   Precision:", round(tp / (tp + fp) * 100, 1), "% - Of flagged candidates, this % actually leave\n")
-cat("   Recall:", round(tp / (tp + fn) * 100, 1), "% - Of actual leavers, we identify this %\n\n")
+cat("\n🎓 TRAINING PROGRAM IMPLICATIONS:\n")
+cat("- Focus intensive training on", tn, "low-risk candidates\n")
+cat("- Implement retention strategies for", tp + fp, "high-risk candidates\n")
+cat("- Reduce training waste by targeting interventions\n\n")
 
-cat("🎓 TRAINING PROGRAM IMPLICATIONS:\n\n")
+cat("💰 ESTIMATED IMPACT (Assumptions: $5K training cost, $2K intervention cost):\n\n")
 
-cat("If the company can implement targeted retention:\n")
-cat("   - Focus intensive training on", tn, "low-risk candidates\n")
-cat("   - Implement retention strategies for", tp + fp, "high-risk candidates\n")
-cat("   - Potential to reduce training waste by targeting interventions\n\n")
-
-cat("💰 ESTIMATED IMPACT:\n\n")
-cat("Assumptions for calculation:\n")
-cat("   - Average training cost per candidate: $5,000\n")
-cat("   - Cost of early intervention/retention bonus: $2,000\n")
-cat("   - Without model: Train everyone, ", round(n_actual_leave/n_test*100, 1), "% leave (wasted training)\n", sep = "")
-cat("   - With model: Target interventions, recover some leavers\n\n")
-
-savings_base <- n_actual_leave * 5000  # Wasted training
-intervention_cost <- (tp + fp) * 2000  # Cost of retention efforts
-recovered <- tp * 0.3  # Assume 30% of identified high-risk can be retained
+savings_base <- n_actual_leave * 5000
+intervention_cost <- (tp + fp) * 2000
+recovered <- tp * 0.3  # Assume 30% retention improvement
 savings_recovered <- recovered * 5000
-
 net_benefit <- savings_recovered - intervention_cost
 
-cat("   Baseline training waste (no model): $", format(savings_base, big.mark = ","), "\n", sep = "")
-cat("   Intervention cost (retention efforts): $", format(intervention_cost, big.mark = ","), "\n", sep = "")
-cat("   Potential recovered value: $", format(savings_recovered, big.mark = ","), "\n", sep = "")
-cat("   Net benefit per cohort: $", format(net_benefit, big.mark = ","), "\n\n", sep = "")
+data.frame(
+  Item = c("Baseline training waste", "Intervention cost", "Recovered value", "Net benefit"),
+  Amount = c(paste0("$", format(savings_base, big.mark = ",")),
+             paste0("$", format(intervention_cost, big.mark = ",")),
+             paste0("$", format(savings_recovered, big.mark = ",")),
+             paste0("$", format(net_benefit, big.mark = ",")))
+)
 
-if (net_benefit > 0) {
-  cat("   ✓ Model-driven approach is COST-EFFECTIVE\n\n")
-} else {
-  cat("   ⚠ Adjust assumptions or threshold for cost-effectiveness\n\n")
-}
+cat("\n", ifelse(net_benefit > 0, "✓ Model-driven approach is COST-EFFECTIVE", 
+                "⚠ Adjust assumptions or threshold"), "\n\n")
 
-cat("⚡ IMMEDIATE ACTIONS:\n\n")
-cat("1. Deploy model in pilot program for next training cohort\n")
-cat("2. Track actual outcomes vs predictions to validate model\n")
-cat("3. Implement A/B testing: control group vs model-guided interventions\n")
-cat("4. Refine model quarterly based on new data\n")
-cat("5. Develop HR dashboard with real-time risk scores\n\n")
+cat("⚡ IMMEDIATE ACTIONS:\n")
+cat("1. Deploy pilot program | 2. Track outcomes | 3. A/B testing\n")
+cat("4. Quarterly refinement | 5. HR dashboard development\n\n")
 
-cat("  LIMITATIONS & CONSIDERATIONS:\n\n")
-cat("1. Model based on historical data - employment market may change\n")
-cat("2. Ethical considerations: avoid discrimination, ensure fairness\n")
-cat("3. Prediction ≠ causation: model identifies patterns, not guarantees\n")
-cat("4. Continuously monitor for model drift and bias\n")
-cat("5. Combine model insights with human judgment in HR decisions\n\n")
+cat("⚠ LIMITATIONS:\n")
+cat("1. Historical data (market may change) | 2. Ensure fairness/no discrimination\n")
+cat("3. Patterns ≠ causation | 4. Monitor drift/bias | 5. Use with human judgment\n\n")
 
-cat("📈 CONTINUOUS IMPROVEMENT:\n\n")
-cat("1. Collect feedback on prediction accuracy\n")
-cat("2. Track effectiveness of retention interventions\n")
-cat("3. Update model with new data every 6 months\n")
-cat("4. Explore additional predictive features\n")
-cat("5. Consider ensemble models or ML approaches for comparison\n")
+cat("📈 CONTINUOUS IMPROVEMENT:\n")
+cat("1. Feedback collection | 2. Track interventions | 3. 6-month updates\n")
+cat("4. New features | 5. Test ensemble/ML approaches\n")
 
 
 # Save business recommendations
@@ -2436,11 +2319,7 @@ cat("\n=== Saving Final Models and Results ===\n\n")
 saveRDS(model1_results, "model1_results.rds")
 saveRDS(model2_results, "model2_results.rds")
 saveRDS(model3_results, "model3_results.rds")
-
-# Save comparison
 saveRDS(comparison_df, "model_comparison.rds")
-
-# Save final model (best performing)
 saveRDS(final_model, "final_model.rds")
 
 # Save predictions
@@ -2455,13 +2334,7 @@ predictions_df <- data.frame(
 
 write.csv(predictions_df, "test_predictions.csv", row.names = FALSE)
 
-cat("Files saved:\n")
-cat("- model1_results.rds\n")
-cat("- model2_results.rds\n")
-cat("- model3_results.rds\n")
-cat("- model_comparison.rds\n")
-cat("- final_model.rds\n")
-cat("- test_predictions.csv\n")
+cat("Saved: model1-3_results.rds, model_comparison.rds, final_model.rds, test_predictions.csv\n")
 ```
 
 # Summary
