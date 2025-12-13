@@ -111,19 +111,152 @@ for (var in numeric_vars) {
 }
 par(mfrow = c(1, 1))
 
-# Boxplots by target
-cat("\n=== Numeric Variables by Target ===\n")
+cat("\n", strrep("=", 80), "\n")
+cat("=== PROFILING BY TARGET VARIABLE ===\n")
+cat(strrep("=", 80), "\n\n")
+
+cat("Assignment Emphasis: 'Profiling: Binary Target'\n\n")
+
+cat("OBJECTIVE: Understand how each feature differs between:\n")
+cat("  - Group 0: Not looking for job change (n =", sum(data_clean$target == 0), ")\n")
+cat("  - Group 1: Looking for job change (n =", sum(data_clean$target == 1), ")\n\n")
+
+cat(strrep("-", 80), "\n")
+cat("PART 1: NUMERIC VARIABLES BY TARGET\n")
+cat(strrep("-", 80), "\n\n")
+
+# Side-by-side comparison for numeric variables
+for (var in numeric_vars) {
+  cat("\n=== ", var, " ===\n")
+  
+  # Calculate statistics by target group
+  stats_by_target <- data_clean %>%
+    group_by(target) %>%
+    summarise(
+      Mean = round(mean(.data[[var]], na.rm = TRUE), 3),
+      Median = round(median(.data[[var]], na.rm = TRUE), 3),
+      SD = round(sd(.data[[var]], na.rm = TRUE), 3),
+      Min = round(min(.data[[var]], na.rm = TRUE), 3),
+      Max = round(max(.data[[var]], na.rm = TRUE), 3),
+      Q1 = round(quantile(.data[[var]], 0.25, na.rm = TRUE), 3),
+      Q3 = round(quantile(.data[[var]], 0.75, na.rm = TRUE), 3)
+    ) %>%
+    mutate(target = ifelse(target == 0, "Not_Looking", "Looking"))
+  
+  print(stats_by_target)
+  
+  # T-test or Wilcoxon test
+  group0 <- data_clean %>% filter(target == 0) %>% pull(.data[[var]])
+  group1 <- data_clean %>% filter(target == 1) %>% pull(.data[[var]])
+  
+  # Remove NA values
+  group0 <- group0[!is.na(group0)]
+  group1 <- group1[!is.na(group1)]
+  
+  # Perform t-test
+  t_test_result <- t.test(group0, group1)
+  
+  cat("\nStatistical Test (t-test):\n")
+  cat("  t-statistic:", round(t_test_result$statistic, 4), "\n")
+  cat("  p-value:", format.pval(t_test_result$p.value, digits = 4), "\n")
+  cat("  Significance:", ifelse(t_test_result$p.value < 0.001, "***",
+                                 ifelse(t_test_result$p.value < 0.01, "**",
+                                        ifelse(t_test_result$p.value < 0.05, "*", "NS"))), "\n")
+  
+  # Effect size (Cohen's d)
+  pooled_sd <- sqrt(((length(group0) - 1) * sd(group0)^2 + (length(group1) - 1) * sd(group1)^2) / 
+                    (length(group0) + length(group1) - 2))
+  cohens_d <- (mean(group0) - mean(group1)) / pooled_sd
+  
+  cat("  Cohen's d (effect size):", round(cohens_d, 4), "\n")
+  cat("  Interpretation:", ifelse(abs(cohens_d) < 0.2, "negligible",
+                                  ifelse(abs(cohens_d) < 0.5, "small",
+                                         ifelse(abs(cohens_d) < 0.8, "medium", "large"))), "\n")
+}
+
+cat("\n", strrep("-", 80), "\n")
+cat("PART 2: CATEGORICAL VARIABLES BY TARGET\n")
+cat(strrep("-", 80), "\n\n")
+
+categorical_vars_profile <- c("gender", "relevent_experience", "enrolled_university",
+                              "education_level", "major_discipline", "company_size",
+                              "company_type")
+
+for (var in categorical_vars_profile) {
+  cat("\n=== ", var, " ===\n\n")
+  
+  # Create contingency table
+  contingency <- table(data_clean[[var]], data_clean$target)
+  
+  # Calculate proportions within each category
+  prop_by_category <- prop.table(contingency, margin = 1)
+  
+  # Create detailed comparison table
+  comparison_df <- as.data.frame(contingency)
+  names(comparison_df) <- c(var, "Target", "Count")
+  
+  comparison_wide <- comparison_df %>%
+    pivot_wider(names_from = Target, values_from = Count, names_prefix = "Count_") %>%
+    mutate(
+      Total = Count_0 + Count_1,
+      Prop_Not_Looking = round(Count_0 / Total * 100, 1),
+      Prop_Looking = round(Count_1 / Total * 100, 1),
+      Looking_Rate = round(Count_1 / Total * 100, 1)
+    ) %>%
+    arrange(desc(Looking_Rate))
+  
+  print(comparison_wide)
+  
+  # Chi-square test
+  chi_test <- chisq.test(contingency)
+  
+  # Cramer's V
+  n <- sum(contingency)
+  min_dim <- min(nrow(contingency), ncol(contingency)) - 1
+  cramers_v <- sqrt(chi_test$statistic / (n * min_dim))
+  
+  cat("\nStatistical Test (Chi-square):\n")
+  cat("  Chi-square statistic:", round(chi_test$statistic, 4), "\n")
+  cat("  p-value:", format.pval(chi_test$p.value, digits = 4), "\n")
+  cat("  Significance:", ifelse(chi_test$p.value < 0.001, "***",
+                                 ifelse(chi_test$p.value < 0.01, "**",
+                                        ifelse(chi_test$p.value < 0.05, "*", "NS"))), "\n")
+  cat("  Cramer's V (effect size):", round(cramers_v, 4), "\n")
+  cat("  Interpretation:", ifelse(cramers_v < 0.1, "negligible",
+                                  ifelse(cramers_v < 0.3, "small",
+                                         ifelse(cramers_v < 0.5, "medium", "large"))), "\n")
+  
+  # Highlight categories with highest/lowest looking rates
+  if (nrow(comparison_wide) > 0) {
+    highest_cat <- as.character(comparison_wide[1, var, drop = TRUE])
+    lowest_cat <- as.character(comparison_wide[nrow(comparison_wide), var, drop = TRUE])
+    
+    cat("\nKey Findings:\n")
+    cat("  Highest 'looking' rate:", highest_cat, "(", 
+        comparison_wide$Looking_Rate[1], "%)\n")
+    cat("  Lowest 'looking' rate:", lowest_cat, "(", 
+        comparison_wide$Looking_Rate[nrow(comparison_wide)], "%)\n")
+  }
+}
+
+cat("\n", strrep("-", 80), "\n")
+cat("PART 3: VISUAL COMPARISON - NUMERIC VARIABLES BY TARGET\n")
+cat(strrep("-", 80), "\n\n")
+
+cat("Generating boxplots for all numeric variables by target...\n\n")
 
 plots_list <- list()
 for (var in numeric_vars) {
   p <- ggplot(data_clean, aes(x = factor(target), y = .data[[var]], fill = factor(target))) +
     geom_boxplot(alpha = 0.7) +
-    scale_fill_manual(values = c("0" = "steelblue", "1" = "coral")) +
+    scale_fill_manual(values = c("0" = "steelblue", "1" = "coral"),
+                     labels = c("Not Looking", "Looking")) +
     labs(title = paste(var, "by Target"),
          x = "Target",
-         y = var) +
+         y = var,
+         fill = "Job Change") +
     theme_minimal() +
-    theme(legend.position = "none")
+    theme(legend.position = "bottom")
   plots_list[[var]] <- p
 }
 
@@ -132,7 +265,10 @@ g_num_box <- do.call(arrangeGrob, c(plots_list, ncol = 2))
 
 # Save the arranged plot
 ggsave("outputs/figures/profilingFeatureSelection/02_numeric_boxplots_by_target.png", plot = g_num_box,
-    width = 12, height = 8, dpi = 150)
+    width = 12, height = 10, dpi = 150)
+
+cat("Boxplots saved to: outputs/figures/profilingFeatureSelection/02_numeric_boxplots_by_target.png\n")
+cat("\n", strrep("=", 80), "\n\n")
 
 
 cat("\n=== Categorical Variables Profiling ===\n\n")
