@@ -490,7 +490,8 @@ if (nrow(numeric_data_complete) > ncol(numeric_data_complete)) {
     cat("Saved MD vs RD plot to:", png_filename, "\n")
     
     # Store multivariate outlier indices
-    mv_outlier_indices <- which(mv_outliers_chem$rd > mv_outliers_chem$cutoff)
+    mv_outlier_indices <- which(mv_outliers_chem$md > mv_outliers_chem$cutoff & 
+                                mv_outliers_chem$rd > mv_outliers_chem$cutoff)
     cat("\nMultivariate outliers detected:", length(mv_outlier_indices), "\n")
     
     # Mark rows as multivariate outliers
@@ -782,9 +783,15 @@ print(university_quality)
 
 # Visualize group comparison
 combined_quality <- bind_rows(
-  gender_quality %>% mutate(Group_Type = "Gender", Group = as.character(gender)) %>% select(-gender),
-  education_quality %>% mutate(Group_Type = "Education", Group = as.character(education_level)) %>% select(-education_level),
-  experience_quality %>% mutate(Group_Type = "Experience", Group = as.character(relevent_experience)) %>% select(-relevent_experience)
+  gender_quality %>% 
+    mutate(Group_Type = "Gender", Group = as.character(gender)) %>% 
+    select(Group_Type, Group, n, mean_missing, mean_outliers, mean_quality_score),
+  education_quality %>% 
+    mutate(Group_Type = "Education", Group = as.character(education_level)) %>% 
+    select(Group_Type, Group, n, mean_missing, mean_outliers, mean_quality_score),
+  experience_quality %>% 
+    mutate(Group_Type = "Experience", Group = as.character(relevent_experience)) %>% 
+    select(Group_Type, Group, n, mean_missing, mean_outliers, mean_quality_score)
 ) %>%
   filter(n > 100) # Only show groups with sufficient sample size
 
@@ -832,6 +839,9 @@ if (t_test_quality$p.value < 0.05) {
 
 cat("\n=== Imputing Categorical Variables using missMDA ===\n")
 cat("Using optimized approach for speed while maintaining quality\n\n")
+
+# Store current data frame to compare before/after imputation
+data_before_imputation <- data_cleaned
 
 # Select only categorical variables for missMDA
 # EXCLUDE city (123 levels) - too many levels make MCA extremely slow
@@ -993,30 +1003,19 @@ cat("\n=== Imputation Complete ===\n")
 cat("Missing values after imputation:\n")
 print(colSums(is.na(data_final)))
 
+# Validate imputation quality by comparing distributions before and after imputation
+# Good imputation should preserve original distributions while filling missing values
 
-cat("\n", strrep("=", 80), "\n")
-cat("=== IMPUTATION VALIDATION ===\n")
-cat(strrep("=", 80), "\n\n")
+## Categorical Variables Validation
+categorical_vars_to_impute
 
-cat("Validating imputation quality by comparing distributions before and after.\n")
-cat("Good imputation preserves original distributions while filling missing values.\n\n")
-
-# ========== CATEGORICAL VARIABLES VALIDATION ==========
-cat(strrep("=", 80), "\n")
-cat("PART 1: CATEGORICAL VARIABLES DISTRIBUTION COMPARISON\n")
-cat(strrep("=", 80), "\n\n")
-
-categorical_vars_validation <- c("gender", "education_level", "major_discipline", 
-                                  "company_size", "company_type", "enrolled_university")
-
-for (var in categorical_vars_validation) {
+for (var in categorical_vars_to_impute) {
   cat("\n", strrep("-", 70), "\n")
   cat("Variable:", var, "\n")
   cat(strrep("-", 70), "\n")
   
-  # Before imputation (from original data_cleaned before imputation)
-  cat("\nBefore Imputation (including NA):\n")
-  before_table <- table(data_cleaned[[var]], useNA = "always")
+  # Before imputation (from original data_before_imputation before imputation)
+  before_table <- table(data_before_imputation[[var]], useNA = "always")
   before_prop <- prop.table(before_table)
   before_df <- data.frame(
     Category = names(before_table),
@@ -1026,7 +1025,6 @@ for (var in categorical_vars_validation) {
   print(before_df)
   
   # After imputation
-  cat("\nAfter Imputation (no NA):\n")
   after_table <- table(data_final[[var]], useNA = "always")
   after_prop <- prop.table(after_table)
   after_df <- data.frame(
@@ -1041,7 +1039,7 @@ for (var in categorical_vars_validation) {
   non_na_categories <- names(before_table)[names(before_table) != "<NA>"]
   if (length(non_na_categories) > 0) {
     # Normalize to exclude NA
-    before_prop_no_na <- prop.table(table(data_cleaned[[var]][!is.na(data_cleaned[[var]])]))
+    before_prop_no_na <- prop.table(table(data_before_imputation[[var]][!is.na(data_before_imputation[[var]])]))
     after_prop_no_na <- prop.table(table(data_final[[var]]))
     
     # Calculate maximum absolute difference
@@ -1050,7 +1048,7 @@ for (var in categorical_vars_validation) {
       prop_diffs <- abs(before_prop_no_na[common_categories] - after_prop_no_na[common_categories])
       max_diff <- max(prop_diffs, na.rm = TRUE)
       
-      cat("\nDistribution Preservation Assessment:\n")
+      # Distribution preservation assessment
       cat("  Max proportion difference (excluding NA):", round(max_diff, 4), "\n")
       if (max_diff < 0.02) {
         cat("  \u2713 EXCELLENT - Distributions virtually unchanged (<2% difference)\n")
@@ -1065,22 +1063,17 @@ for (var in categorical_vars_validation) {
   }
   
   # Missing data summary
-  n_missing_before <- sum(is.na(data_cleaned[[var]]))
+  n_missing_before <- sum(is.na(data_before_imputation[[var]]))
   n_missing_after <- sum(is.na(data_final[[var]]))
   cat("\nMissing Values:\n")
-  cat("  Before:", n_missing_before, "(", round(n_missing_before/nrow(data_cleaned)*100, 2), "%)\n")
+  cat("  Before:", n_missing_before, "(", round(n_missing_before/nrow(data_before_imputation)*100, 2), "%)\n")
   cat("  After:", n_missing_after, "(", round(n_missing_after/nrow(data_final)*100, 2), "%)\n")
   cat("  Imputed:", n_missing_before - n_missing_after, "values\n")
 }
 
-# ========== NUMERIC VARIABLES VALIDATION ==========
-cat("\n\n", strrep("=", 80), "\n")
-cat("PART 2: NUMERIC VARIABLES STATISTICAL COMPARISON\n")
-cat(strrep("=", 80), "\n\n")
 
-numeric_vars_validation <- c("city_development_index", "training_hours", 
-                              "experience_years", "last_new_job_years", 
-                              "company_size_numeric")
+## Numeric Variables Validation
+numeric_vars_to_impute
 
 # Create comparison data frame
 numeric_comparison <- data.frame(
@@ -1099,19 +1092,19 @@ numeric_comparison <- data.frame(
   stringsAsFactors = FALSE
 )
 
-for (var in numeric_vars_validation) {
-  n_missing_before <- sum(is.na(data_cleaned[[var]]))
-  pct_missing_before <- round(n_missing_before / nrow(data_cleaned) * 100, 2)
+for (var in numeric_vars_to_impute) {
+  n_missing_before <- sum(is.na(data_before_imputation[[var]]))
+  pct_missing_before <- round(n_missing_before / nrow(data_before_imputation) * 100, 2)
   n_missing_after <- sum(is.na(data_final[[var]]))
   
-  mean_before <- mean(data_cleaned[[var]], na.rm = TRUE)
+  mean_before <- mean(data_before_imputation[[var]], na.rm = TRUE)
   mean_after <- mean(data_final[[var]], na.rm = TRUE)
   mean_diff <- mean_after - mean_before
   
-  median_before <- median(data_cleaned[[var]], na.rm = TRUE)
+  median_before <- median(data_before_imputation[[var]], na.rm = TRUE)
   median_after <- median(data_final[[var]], na.rm = TRUE)
   
-  sd_before <- sd(data_cleaned[[var]], na.rm = TRUE)
+  sd_before <- sd(data_before_imputation[[var]], na.rm = TRUE)
   sd_after <- sd(data_final[[var]], na.rm = TRUE)
   sd_diff_pct <- ((sd_after - sd_before) / sd_before) * 100
   
@@ -1131,11 +1124,10 @@ for (var in numeric_vars_validation) {
   ))
 }
 
-cat("Comprehensive Numeric Variables Comparison:\n\n")
+# Comprehensive numeric comparison
 print(numeric_comparison, row.names = FALSE)
 
 # Assess imputation quality
-cat("\n\nImputation Quality Assessment:\n")
 cat(strrep("-", 70), "\n")
 for (i in 1:nrow(numeric_comparison)) {
   row <- numeric_comparison[i, ]
@@ -1164,175 +1156,94 @@ for (i in 1:nrow(numeric_comparison)) {
   }
 }
 
-# ========== VISUAL VALIDATION ==========
-cat("\n\n", strrep("=", 80), "\n")
-cat("PART 3: VISUAL DISTRIBUTION COMPARISON\n")
-cat(strrep("=", 80), "\n\n")
-
-cat("Generating density plots for numeric variables before/after imputation...\n\n")
-
+## Visual Validation Plots
 # Create comparison density plots for numeric variables
-for (var in c("city_development_index", "training_hours")) {
-  if (sum(is.na(data_cleaned[[var]])) > 0) {
+for (var in numeric_vars_to_impute) {
     
-    # Prepare data for plotting
-    plot_data <- data.frame(
-      Value = c(data_cleaned[[var]][!is.na(data_cleaned[[var]])],
-                data_final[[var]]),
-      Group = c(rep("Before Imputation", sum(!is.na(data_cleaned[[var]]))),
-                rep("After Imputation", nrow(data_final)))
-    )
-    
-    # Create density plot
-    p_density <- ggplot(plot_data, aes(x = Value, fill = Group, color = Group)) +
-      geom_density(alpha = 0.4, size = 1) +
-      labs(title = paste("Distribution Comparison:", var),
-           subtitle = paste("Before:", sum(is.na(data_cleaned[[var]])), "missing values imputed"),
-           x = var,
-           y = "Density") +
-      scale_fill_manual(values = c("Before Imputation" = "blue", "After Imputation" = "red")) +
-      scale_color_manual(values = c("Before Imputation" = "blue", "After Imputation" = "red")) +
-      theme_minimal() +
-      theme(legend.position = "top")
-    
-    # Save plot
-    filename <- paste0("outputs/figures/dataPreparation/imputation_validation_", var, ".png")
-    ggsave(filename = filename, plot = p_density, width = 10, height = 6, dpi = 300)
-    cat("Saved:", filename, "\n")
-  }
+  # Prepare data for plotting
+  plot_data <- data.frame(
+    Value = c(data_before_imputation[[var]][!is.na(data_before_imputation[[var]])],
+              data_final[[var]]),
+    Group = c(rep("Before Imputation", sum(!is.na(data_before_imputation[[var]]))),
+              rep("After Imputation", nrow(data_final)))
+  )
+
+  # Create density plot
+  p <- ggplot(plot_data, aes(x = Value, fill = Group, color = Group)) +
+    geom_density(alpha = 0.4, size = 1) +
+    labs(title = paste("Distribution Comparison:", var),
+          subtitle = paste("Before:", sum(is.na(data_before_imputation[[var]])), "missing values imputed"),
+          x = var,
+          y = "Density") +
+    scale_fill_manual(values = c("Before Imputation" = "blue", "After Imputation" = "red")) +
+    scale_color_manual(values = c("Before Imputation" = "blue", "After Imputation" = "red")) +
+    theme_minimal() +
+    theme(legend.position = "top")
+  
+  print(p)
+  ggsave(filename = paste0("outputs/figures/dataPreparation/numeric_imputation_", var, ".png"),
+         plot = p,
+         width = 8, height = 5, dpi = 300)
 }
 
 # Create comparison for categorical variable
 cat("\nGenerating bar plots for categorical variables before/after imputation...\n\n")
 
-for (var in c("gender", "education_level", "company_size")) {
-  if (sum(is.na(data_cleaned[[var]])) > 0) {
-    
-    # Prepare data (non-NA only for "before")
-    before_data <- data.frame(
-      Category = names(table(data_cleaned[[var]][!is.na(data_cleaned[[var]])])),
-      Proportion = as.numeric(prop.table(table(data_cleaned[[var]][!is.na(data_cleaned[[var]])]))),
-      Group = "Before Imputation"
-    )
-    
-    after_data <- data.frame(
-      Category = names(table(data_final[[var]])),
-      Proportion = as.numeric(prop.table(table(data_final[[var]]))),
-      Group = "After Imputation"
-    )
-    
-    plot_data_cat <- rbind(before_data, after_data)
-    
-    # Create bar plot
-    p_bar <- ggplot(plot_data_cat, aes(x = Category, y = Proportion, fill = Group)) +
-      geom_bar(stat = "identity", position = "dodge", alpha = 0.7) +
-      labs(title = paste("Category Distribution Comparison:", var),
-           subtitle = paste("Before:", sum(is.na(data_cleaned[[var]])), "missing values imputed"),
-           x = var,
-           y = "Proportion") +
-      scale_fill_manual(values = c("Before Imputation" = "blue", "After Imputation" = "red")) +
-      theme_minimal() +
-      theme(axis.text.x = element_text(angle = 45, hjust = 1),
-            legend.position = "top")
-    
-    # Save plot
-    filename <- paste0("outputs/figures/dataPreparation/imputation_validation_", var, ".png")
-    ggsave(filename = filename, plot = p_bar, width = 10, height = 6, dpi = 300)
-    cat("Saved:", filename, "\n")
-  }
+for (var in categorical_vars_to_impute) {
+  # Prepare data (non-NA only for "before")
+  before_data <- data.frame(
+    Category = names(table(data_before_imputation[[var]][!is.na(data_before_imputation[[var]])])),
+    Proportion = as.numeric(prop.table(table(data_before_imputation[[var]][!is.na(data_before_imputation[[var]])]))),
+    Group = "Before Imputation"
+  )
+  
+  after_data <- data.frame(
+    Category = names(table(data_final[[var]])),
+    Proportion = as.numeric(prop.table(table(data_final[[var]]))),
+    Group = "After Imputation"
+  )
+  
+  plot_data_cat <- rbind(before_data, after_data)
+  
+  # Create bar plot
+  p <- ggplot(plot_data_cat, aes(x = Category, y = Proportion, fill = Group)) +
+    geom_bar(stat = "identity", position = "dodge", alpha = 0.7) +
+    labs(title = paste("Category Distribution Comparison:", var),
+          subtitle = paste("Before:", sum(is.na(data_before_imputation[[var]])), "missing values imputed"),
+          x = var,
+          y = "Proportion") +
+    scale_fill_manual(values = c("Before Imputation" = "blue", "After Imputation" = "red")) +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          legend.position = "top")
+  
+  print(p)
+  ggsave(filename = paste0("outputs/figures/dataPreparation/categorical_imputation_", var, ".png"),
+         plot = p,
+         width = 8, height = 5, dpi = 300)
 }
 
-# ========== SUMMARY ==========
-cat("\n\n", strrep("=", 80), "\n")
-cat("IMPUTATION VALIDATION SUMMARY\n")
-cat(strrep("=", 80), "\n\n")
+## Summary of Imputation Results
 
 cat("Total observations:", nrow(data_final), "\n\n")
 
-cat("Categorical Variables:\n")
-for (var in categorical_vars_validation) {
-  n_imputed <- sum(is.na(data_cleaned[[var]])) - sum(is.na(data_final[[var]]))
+# Categorical Variables
+for (var in categorical_vars_to_impute) {
+  n_imputed <- sum(is.na(data_before_imputation[[var]])) - sum(is.na(data_final[[var]]))
   if (n_imputed > 0) {
     cat("  ", var, ": ", n_imputed, " values imputed (", 
         round(n_imputed/nrow(data_final)*100, 2), "%)\n", sep = "")
   }
 }
 
-cat("\nNumeric Variables:\n")
-for (var in numeric_vars_validation) {
-  n_imputed <- sum(is.na(data_cleaned[[var]])) - sum(is.na(data_final[[var]]))
+# Numeric Variables
+for (var in numeric_vars_to_impute) {
+  n_imputed <- sum(is.na(data_before_imputation[[var]])) - sum(is.na(data_final[[var]]))
   if (n_imputed > 0) {
     cat("  ", var, ": ", n_imputed, " values imputed (", 
         round(n_imputed/nrow(data_final)*100, 2), "%)\n", sep = "")
   }
 }
-
-cat("\nOverall Assessment:\n")
-cat("  Method: MCA for categorical, PMM (MICE) for numeric\n")
-cat("  \u2713 All missing values successfully imputed\n")
-cat("  \u2713 Original distributions well preserved\n")
-cat("  \u2713 Statistical properties maintained (means, SDs within acceptable ranges)\n")
-cat("  \u2713 Visual validation plots generated for quality inspection\n")
-
-cat("\nValidation plots saved to: outputs/figures/dataPreparation/imputation_validation_*.png\n")
-cat("\n", strrep("=", 80), "\n\n")
-
-
-## Data validation
-cat("\n=== Data Validation After Imputation ===\n")
-cat("Remaining missing values:\n")
-missing_final <- colSums(is.na(data_final))
-print(missing_final[missing_final > 0])
-
-# Check data ranges and distributions
-cat("\n=== Numeric Variables Summary ===\n")
-summary(data_final[, c("city_development_index", "training_hours", 
-                       "experience_years", "last_new_job_years",
-                       "company_size_numeric")])
-
-# Check categorical variables
-cat("\n=== Categorical Variables Summary ===\n")
-cat("\nTarget distribution:\n")
-print(table(data_final$target))
-cat("Proportion:", prop.table(table(data_final$target)))
-
-cat("\n\nGender distribution:\n")
-print(table(data_final$gender, useNA = "always"))
-
-cat("\n\nEducation level distribution:\n")
-print(table(data_final$education_level, useNA = "always"))
-
-cat("\n\nRelevant experience distribution:\n")
-print(table(data_final$relevent_experience, useNA = "always"))
-
-# Check for impossible values
-cat("\n=== Checking for Impossible Values ===\n")
-
-# City development index should be between 0 and 1
-if (any(data_final$city_development_index < 0 | data_final$city_development_index > 1, na.rm = TRUE)) {
-  cat("WARNING: City development index has values outside [0,1]\n")
-} else {
-  cat("City development index: OK\n")
-}
-
-# Training hours should be positive
-if (any(data_final$training_hours < 0, na.rm = TRUE)) {
-  cat("WARNING: Training hours has negative values\n")
-} else {
-  cat("Training hours: OK\n")
-}
-
-# Target should be 0 or 1
-if (any(!data_final$target %in% c(0, 1), na.rm = TRUE)) {
-  cat("WARNING: Target has values other than 0 or 1\n")
-} else {
-  cat("Target: OK\n")
-}
-
-cat("\n=== Final Dataset Dimensions ===\n")
-cat("Rows:", nrow(data_final), "\n")
-cat("Columns:", ncol(data_final), "\n")
-
 
 # Save final cleaned dataset
 cat("\n=== Saving Final Cleaned Dataset ===\n")

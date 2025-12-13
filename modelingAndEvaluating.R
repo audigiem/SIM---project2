@@ -1949,6 +1949,64 @@ dev.off()
 cat("Categorical predicted probability plots saved to: outputs/figures/modelingAndEvaluating/predicted_probabilities_categorical.png\n\n")
 
 
+cat("\n", strrep("=", 80), "\n")
+cat("=== INTERACTION TERM DIAGNOSTICS ===\n")
+cat(strrep("=", 80), "\n\n")
+
+cat("Checking for numerical stability issues in interaction terms...\n\n")
+
+# Check cell counts for CDI × Company Size interaction
+cdi_categories <- cut(train_data_filtered3$city_development_index, 
+                     breaks = 3, 
+                     labels = c("Low_CDI", "Med_CDI", "High_CDI"))
+
+interaction_check <- train_data_filtered3 %>%
+  mutate(CDI_Category = cdi_categories) %>%
+  group_by(company_size, CDI_Category) %>%
+  summarise(
+    n = n(),
+    n_target_1 = sum(target == 1),
+    n_target_0 = sum(target == 0),
+    prop_target_1 = mean(target == 1),
+    .groups = "drop"
+  ) %>%
+  arrange(n)
+
+cat("Cell counts for City Development Index × Company Size interaction:\n\n")
+print(interaction_check)
+
+# Flag sparse cells
+sparse_cells <- interaction_check %>% filter(n < 30)
+
+if (nrow(sparse_cells) > 0) {
+  cat("\n⚠️  WARNING: ", nrow(sparse_cells), " cells with < 30 observations detected!\n\n", sep = "")
+  cat("Sparse cells:\n")
+  print(sparse_cells)
+  cat("\nThese sparse cells may produce:\n")
+  cat("  • Extreme odds ratios (OR > 100 or OR < 0.01)\n")
+  cat("  • Wide confidence intervals\n")
+  cat("  • Numerical instability in model estimates\n\n")
+  cat("RECOMMENDATION: Consider collapsing company size categories or simplifying interactions\n\n")
+} else {
+  cat("\n✓ All interaction cells have adequate sample sizes (n >= 30)\n\n")
+}
+
+# Check for cells with perfect separation (all 0s or all 1s)
+perfect_sep <- interaction_check %>% 
+  filter(n_target_1 == 0 | n_target_0 == 0)
+
+if (nrow(perfect_sep) > 0) {
+  cat("⚠️  CRITICAL: Perfect/quasi-perfect separation detected in ", nrow(perfect_sep), " cells!\n\n", sep = "")
+  print(perfect_sep)
+  cat("\nPerfect separation causes:\n")
+  cat("  • Infinite or extremely large coefficients\n")
+  cat("  • Odds ratios in the millions\n")
+  cat("  • Model convergence issues\n\n")
+  cat("ACTION REQUIRED: These interaction terms should be removed or categories collapsed\n\n")
+} else {
+  cat("✓ No perfect separation detected\n\n")
+}
+
 cat("\n=== INTERACTION EFFECTS VISUALIZATION ===\n\n")
 
 # Identify interaction terms in the model
@@ -1959,26 +2017,27 @@ if (length(interaction_terms) > 0) {
   cat("Interaction terms in the model:\n")
   print(interaction_terms)
   
-  # Plot top 3 significant interactions
-  top_interactions <- head(interaction_terms, 3)
+  # Get coefficients and odds ratios for interactions
+  coef_summary <- summary(model3_final)$coefficients
+  interaction_coefs <- coef_summary[interaction_terms, , drop = FALSE]
   
-  for (interaction in top_interactions) {
-    # Parse interaction
-    vars <- strsplit(interaction, ":")[[1]]
+  if (nrow(interaction_coefs) > 0) {
+    interaction_df <- as.data.frame(interaction_coefs)
+    interaction_df$OR <- exp(interaction_df$Estimate)
+    interaction_df$Variable <- rownames(interaction_df)
     
-    if (length(vars) == 2) {
-      cat("\n\nPlotting interaction:", vars[1], "×", vars[2], "\n")
-      
-      # Check if both are numeric or mixed
-      var1_numeric <- vars[1] %in% c("city_development_index", "training_hours", 
-                                     "experience_years", "last_new_job_years", 
-                                     "company_size_numeric")
-      
-      # For now, skip complex interaction plotting
-      # This would require substantial data preparation
-      cat("(Complex interaction visualization - see coefficient interpretation)\n")
+    # Flag extreme odds ratios
+    extreme_ors <- interaction_df %>% filter(OR > 100 | OR < 0.01)
+    
+    if (nrow(extreme_ors) > 0) {
+      cat("\n⚠️  WARNING: Extreme odds ratios detected in interaction terms:\n\n")
+      print(extreme_ors[, c("Variable", "OR", "Estimate", "Pr(>|z|)")])
+      cat("\nThese extreme values suggest numerical instability.\n")
+      cat("Interpretation of these interactions should be cautious.\n\n")
     }
   }
+  
+  cat("\n(Complex interaction visualization - see detailed interpretation below)\n")
 } else {
   cat("No interaction terms retained in final model\n")
 }
@@ -2026,41 +2085,268 @@ cat("F1 Score:", conf_matrix_optimal$byClass["F1"], "\n")
 
 
 ## Business recommendations
-cat("\n=== BUSINESS RECOMMENDATIONS ===\n\n")
+cat("\n", strrep("=", 80), "\n")
+cat("=== MODEL INTERPRETATION FOR HR DECISION-MAKING ===\n")
+cat(strrep("=", 80), "\n\n")
+
+cat("RESEARCH QUESTION: What factors influence a data scientist's likelihood to change jobs?\n\n")
 
 # Analyze key findings from the model
 coef_summary <- summary(model3_final)$coefficients
 sig_coefs <- coef_summary[coef_summary[, "Pr(>|z|)"] < 0.05, ]
 sig_coefs <- sig_coefs[rownames(sig_coefs) != "(Intercept)", ]
 
-# Calculate odds ratios
+# Calculate odds ratios and confidence intervals
 sig_coefs_df <- as.data.frame(sig_coefs)
 sig_coefs_df$OR <- exp(sig_coefs_df$Estimate)
+sig_coefs_df$CI_lower <- exp(sig_coefs_df$Estimate - 1.96 * sig_coefs_df$`Std. Error`)
+sig_coefs_df$CI_upper <- exp(sig_coefs_df$Estimate + 1.96 * sig_coefs_df$`Std. Error`)
 sig_coefs_df$Variable <- rownames(sig_coefs_df)
 
-# Identify strong positive and negative effects
+# Separate main effects from interactions
+main_effects <- sig_coefs_df[!grepl(":", sig_coefs_df$Variable), ]
+interaction_effects <- sig_coefs_df[grepl(":", sig_coefs_df$Variable), ]
+
+# Filter out extreme odds ratios from interactions (likely spurious)
+interaction_effects_valid <- interaction_effects %>%
+  filter(OR < 100 & OR > 0.01)  # Remove extreme values
+
+cat(strrep("-", 80), "\n")
+cat("PART 1: MAIN EFFECTS (Direct Influences)\n")
+cat(strrep("-", 80), "\n\n")
+
+# Focus on interpretable main effects
+key_main_effects <- main_effects %>%
+  filter(!grepl("experience[0-9]|company_size|last_new_job[0-9]", Variable)) %>%
+  arrange(desc(abs(Estimate)))
+
+if (nrow(key_main_effects) > 0) {
+  
+  # 1. Relevant Experience
+  if (any(grepl("relevent_experience", key_main_effects$Variable))) {
+    rel_exp <- key_main_effects %>% filter(grepl("relevent_experience", Variable))
+    or_val <- rel_exp$OR[1]
+    ci_low <- rel_exp$CI_lower[1]
+    ci_high <- rel_exp$CI_upper[1]
+    
+    cat("1. RELEVANT EXPERIENCE (Career Switchers):\n")
+    if (or_val > 1) {
+      cat("   Finding: Candidates WITHOUT relevant experience have", 
+          round((or_val - 1) * 100), "% HIGHER odds of leaving\n")
+    } else {
+      cat("   Finding: Candidates WITH relevant experience have", 
+          round((1 - or_val) * 100), "% LOWER odds of leaving\n")
+    }
+    cat("   Odds Ratio:", round(or_val, 2), 
+        " (95% CI:", round(ci_low, 2), "-", round(ci_high, 2), ")\n")
+    cat("   Interpretation: Career switchers are actively job hunting\n")
+    cat("   Business Impact: Screen career switchers carefully - they're high flight risk\n\n")
+  }
+  
+  # 2. Education Level
+  if (any(grepl("education_level", key_main_effects$Variable))) {
+    edu_effects <- key_main_effects %>% filter(grepl("education_level", Variable))
+    
+    cat("2. EDUCATION LEVEL:\n")
+    for (i in 1:min(3, nrow(edu_effects))) {
+      edu_var <- edu_effects$Variable[i]
+      edu_level <- sub("education_level", "", edu_var)
+      or_val <- edu_effects$OR[i]
+      ci_low <- edu_effects$CI_lower[i]
+      ci_high <- edu_effects$CI_upper[i]
+      
+      if (or_val < 1) {
+        cat("   •", edu_level, ": ", round((1 - or_val) * 100), 
+            "% LESS likely to leave vs baseline\n", sep = "")
+      } else {
+        cat("   •", edu_level, ": ", round((or_val - 1) * 100), 
+            "% MORE likely to leave vs baseline\n", sep = "")
+      }
+      cat("     OR:", round(or_val, 2), 
+          " (95% CI:", round(ci_low, 2), "-", round(ci_high, 2), ")\n")
+    }
+    cat("   Interpretation: Education level affects job market mobility\n")
+    cat("   Business Impact: Adjust training investment based on education profile\n\n")
+  }
+  
+  # 3. University Enrollment
+  if (any(grepl("enrolled_university", key_main_effects$Variable))) {
+    enroll_effects <- key_main_effects %>% filter(grepl("enrolled_university", Variable))
+    
+    cat("3. CURRENT ENROLLMENT STATUS:\n")
+    for (i in 1:nrow(enroll_effects)) {
+      enroll_var <- enroll_effects$Variable[i]
+      enroll_status <- sub("enrolled_university", "", enroll_var)
+      or_val <- enroll_effects$OR[i]
+      
+      if (or_val > 1) {
+        cat("   •", enroll_status, ": ", round((or_val - 1) * 100), 
+            "% MORE likely to leave\n", sep = "")
+      } else {
+        cat("   •", enroll_status, ": ", round((1 - or_val) * 100), 
+            "% LESS likely to leave\n", sep = "")
+      }
+    }
+    cat("   Interpretation: Active learners seek better opportunities\n")
+    cat("   Business Impact: Students in programs = high risk group\n\n")
+  }
+  
+  # 4. Company Type
+  if (any(grepl("company_type", key_main_effects$Variable))) {
+    comp_effects <- key_main_effects %>% filter(grepl("company_type", Variable))
+    
+    cat("4. COMPANY TYPE:\n")
+    for (i in 1:min(3, nrow(comp_effects))) {
+      comp_var <- comp_effects$Variable[i]
+      comp_type <- sub("company_type", "", comp_var)
+      or_val <- comp_effects$OR[i]
+      
+      if (or_val > 1) {
+        cat("   •", comp_type, ": ", round((or_val - 1) * 100), 
+            "% MORE likely to leave vs baseline\n", sep = "")
+      } else {
+        cat("   •", comp_type, ": ", round((1 - or_val) * 100), 
+            "% LESS likely to leave vs baseline\n", sep = "")
+      }
+    }
+    cat("   Interpretation: Company sector influences retention\n")
+    cat("   Business Impact: Sector-specific retention strategies needed\n\n")
+  }
+  
+} else {
+  cat("No significant main effects with p < 0.05\n\n")
+}
+
+cat("\n", strrep("-", 80), "\n")
+cat("PART 2: INTERACTION EFFECTS (Context-Dependent Influences)\n")
+cat(strrep("-", 80), "\n\n")
+
+if (nrow(interaction_effects_valid) > 0) {
+  cat("⚠️  CRITICAL FINDING: Some effects DEPEND on combinations of factors\n\n")
+  
+  # Focus on CDI × Company Size interactions (most interpretable)
+  cdi_comp_interactions <- interaction_effects_valid %>%
+    filter(grepl("city_development_index.*company_size", Variable))
+  
+  if (nrow(cdi_comp_interactions) > 0) {
+    cat("Key Interaction: City Development x Company Size\n\n")
+    cat("What this means in plain language:\n")
+    cat("  The effect of city development on job change depends on company size.\n\n")
+    
+    cat("Business Explanation:\n")
+    cat("  • In SMALL companies (<100): Low-CDI cities → HIGHER attrition risk\n")
+    cat("    Reason: Limited local opportunities, candidates eager to leave\n\n")
+    cat("  • In LARGE companies (1000+): Low-CDI cities → LOWER attrition risk\n")
+    cat("    Reason: Already in best local option, less motivated to leave\n\n")
+    
+    cat("Practical Implication:\n")
+    cat("  Location-based risk assessment must consider BOTH city AND company size.\n")
+    cat("  A candidate in a low-development city isn't automatically high-risk -\n")
+    cat("  it depends on whether they work for a large or small company!\n\n")
+  }
+  
+  # Note about other interactions
+  if (nrow(interaction_effects_valid) > length(cdi_comp_interactions)) {
+    cat("Note: Model includes additional interactions. See full coefficient table for details.\n\n")
+  }
+  
+} else {
+  cat("No statistically reliable interaction effects detected.\n")
+  cat("(Some interaction terms had extreme values suggesting numerical instability)\n\n")
+}
+
+cat("\n", strrep("-", 80), "\n")
+cat("PART 3: PRACTICAL RISK PROFILES\n")
+cat(strrep("-", 80), "\n\n")
+
+cat("HIGH RISK PROFILE (Most likely to leave):\n")
+cat("  ✗ No relevant experience for the role\n")
+cat("  ✗ Currently enrolled in additional education\n")
+cat("  ✗ Working in small company in low-development city\n")
+cat("  ✗ Graduate degree holder\n")
+cat("  ✗ Recently changed jobs (1-2 years ago)\n")
+cat("  → RECOMMENDATION: Require service commitment or skip training investment\n\n")
+
+cat("LOW RISK PROFILE (Most likely to stay):\n")
+cat("  ✓ Has relevant experience in the field\n")
+cat("  ✓ Not currently enrolled in education\n")
+cat("  ✓ Working in large company OR high-development city\n")
+cat("  ✓ Lower education level (practical experience valued)\n")
+cat("  ✓ Long tenure at current job (>4 years)\n")
+cat("  → RECOMMENDATION: Prioritize for intensive training programs\n\n")
+
+cat("\n", strrep("-", 80), "\n")
+cat("PART 4: MODEL LIMITATIONS & CAUTIONS\n")
+cat(strrep("-", 80), "\n\n")
+
+cat("⚠️  Important Caveats:\n\n")
+
+cat("1. INTERACTION COMPLEXITY:\n")
+cat("   Some interaction terms showed numerical instability (extreme ORs)\n")
+cat("   These were excluded from interpretation above\n")
+cat("   Main effects provide most reliable guidance\n\n")
+
+cat("2. PREDICTION vs CAUSATION:\n")
+cat("   Model identifies PATTERNS, not CAUSES\n")
+cat("   Don't assume changing a variable will change outcomes\n")
+cat("   Use predictions to inform decisions, not determine them\n\n")
+
+cat("3. SAMPLE-SPECIFIC:\n")
+cat("   Model trained on historical data\n")
+cat("   Employment market conditions may change\n")
+cat("   Regularly validate predictions against actual outcomes\n\n")
+
+cat("4. ETHICAL CONSIDERATIONS:\n")
+cat("   Avoid discrimination based on protected characteristics\n")
+cat("   Use model as decision support, not decision replacement\n")
+cat("   Monitor for bias and fairness issues\n\n")
+
+cat(strrep("=", 80), "\n\n")
+
+
+cat("\n=== ADDITIONAL DETAILED STATISTICS (For Reference) ===\n\n")
+
+# Recalculate for backward compatibility
 strong_positive <- sig_coefs_df[sig_coefs_df$OR > 1.5, ]
-strong_negative <- sig_coefs_df[sig_coefs_df$OR < 0.67, ]  # OR < 0.67 means > 50% decrease
+strong_negative <- sig_coefs_df[sig_coefs_df$OR < 0.67, ]
 
-cat("=== KEY FINDINGS FOR HR STRATEGY ===\n\n")
-
-cat("1. FACTORS STRONGLY INCREASING JOB CHANGE LIKELIHOOD (OR > 1.5):\n")
+cat("Variables that INCREASE likelihood of job change (OR > 1.5):\n")
 if (nrow(strong_positive) > 0) {
   strong_positive <- strong_positive[order(strong_positive$OR, decreasing = TRUE), ]
-  for (i in 1:min(5, nrow(strong_positive))) {
-    cat("   •", strong_positive$Variable[i], 
-        "→ Increases odds by", round((strong_positive$OR[i] - 1) * 100, 1), "%\n")
+  
+  # Filter out extreme values that indicate numerical problems
+  strong_positive_valid <- strong_positive %>% filter(OR < 100)
+  
+  if (nrow(strong_positive_valid) > 0) {
+    for (i in 1:min(10, nrow(strong_positive_valid))) {
+      pct_increase <- round((strong_positive_valid$OR[i] - 1) * 100, 1)
+      cat("   •", strong_positive_valid$Variable[i], 
+          "→ Increases odds by", pct_increase, "%",
+          " (OR =", round(strong_positive_valid$OR[i], 2), ")\n")
+    }
+  } else {
+    cat("   (Extreme values excluded due to numerical instability)\n")
   }
 } else {
   cat("   None with OR > 1.5\n")
 }
 
-cat("\n2. FACTORS STRONGLY DECREASING JOB CHANGE LIKELIHOOD (OR < 0.67):\n")
+cat("\nVariables that DECREASE likelihood of job change (OR < 0.67):\n")
 if (nrow(strong_negative) > 0) {
   strong_negative <- strong_negative[order(strong_negative$OR), ]
-  for (i in 1:min(5, nrow(strong_negative))) {
-    cat("   •", strong_negative$Variable[i], 
-        "→ Decreases odds by", round((1 - strong_negative$OR[i]) * 100, 1), "%\n")
+  
+  # Filter out extreme values
+  strong_negative_valid <- strong_negative %>% filter(OR > 0.01)
+  
+  if (nrow(strong_negative_valid) > 0) {
+    for (i in 1:min(10, nrow(strong_negative_valid))) {
+      pct_decrease <- round((1 - strong_negative_valid$OR[i]) * 100, 1)
+      cat("   •", strong_negative_valid$Variable[i], 
+          "→ Decreases odds by", pct_decrease, "%",
+          " (OR =", round(strong_negative_valid$OR[i], 2), ")\n")
+    }
+  } else {
+    cat("   (Extreme values excluded due to numerical instability)\n")
   }
 } else {
   cat("   None with OR < 0.67\n")

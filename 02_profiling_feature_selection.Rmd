@@ -47,7 +47,7 @@ library(e1071)  # For skewness and kurtosis
 data_clean <- readRDS("aug_train_cleaned.rds")
 
 cat("Dataset dimensions:", nrow(data_clean), "rows x", ncol(data_clean), "columns\n")
-cat("\n=== Structure of cleaned data ===\n")
+# Structure of the dataset
 str(data_clean)
 ```
 
@@ -62,9 +62,8 @@ cat("=== Target Variable Analysis ===\n\n")
 target_table <- table(data_clean$target)
 target_prop <- prop.table(target_table)
 
-cat("Target distribution:\n")
 print(target_table)
-cat("\nTarget proportions:\n")
+# Target proportions
 print(round(target_prop, 4))
 
 # Calculate imbalance ratio
@@ -84,12 +83,7 @@ ggplot(data_clean, aes(x = factor(target), fill = factor(target))) +
        fill = "Target") +
   theme_minimal() +
   theme(legend.position = "bottom")
-```
 
-## 3.2 Numeric Variables Profiling
-
-```{r numeric-profiling}
-cat("\n=== Numeric Variables Profiling ===\n\n")
 
 # Select numeric variables (excluding derived outlier indicators)
 numeric_vars <- c("city_development_index", "training_hours", 
@@ -126,31 +120,152 @@ for (var in numeric_vars) {
   lines(density(data_clean[[var]], na.rm = TRUE), col = "red", lwd = 2)
 }
 par(mfrow = c(1, 1))
+```
 
-# Boxplots by target
-cat("\n=== Numeric Variables by Target ===\n")
+## 3.2 Profiling by Target Variable (Assignment Requirement)
 
+This section explicitly addresses the assignment's emphasis on **"Profiling: Binary Target"**. We systematically compare each feature between the two target groups using statistical tests and effect sizes.
+OBJECTIVE: Understand how each feature differs between:
+  - Group 0: Not looking for job change 
+  - Group 1: Looking for job change
+
+```{r profiling-by-target}
+for (var in numeric_vars) {
+  cat("\n=== ", var, " ===\n")
+  
+  # Calculate statistics by target group
+  stats_by_target <- data_clean %>%
+    group_by(target) %>%
+    summarise(
+      Mean = round(mean(.data[[var]], na.rm = TRUE), 3),
+      Median = round(median(.data[[var]], na.rm = TRUE), 3),
+      SD = round(sd(.data[[var]], na.rm = TRUE), 3),
+      Min = round(min(.data[[var]], na.rm = TRUE), 3),
+      Max = round(max(.data[[var]], na.rm = TRUE), 3),
+      Q1 = round(quantile(.data[[var]], 0.25, na.rm = TRUE), 3),
+      Q3 = round(quantile(.data[[var]], 0.75, na.rm = TRUE), 3)
+    ) %>%
+    mutate(target = ifelse(target == 0, "Not_Looking", "Looking"))
+  
+  print(stats_by_target)
+  
+  # T-test or Wilcoxon test
+  group0 <- data_clean %>% filter(target == 0) %>% pull(.data[[var]])
+  group1 <- data_clean %>% filter(target == 1) %>% pull(.data[[var]])
+  
+  # Remove NA values
+  group0 <- group0[!is.na(group0)]
+  group1 <- group1[!is.na(group1)]
+  
+  # Perform t-test
+  t_test_result <- t.test(group0, group1)
+  
+  # Report t-test results
+  cat("  t-statistic:", round(t_test_result$statistic, 4), "\n")
+  cat("  p-value:", format.pval(t_test_result$p.value, digits = 4), "\n")
+  cat("  Significance:", ifelse(t_test_result$p.value < 0.001, "***",
+                                 ifelse(t_test_result$p.value < 0.01, "**",
+                                        ifelse(t_test_result$p.value < 0.05, "*", "NS"))), "\n")
+  
+  # Effect size (Cohen's d)
+  pooled_sd <- sqrt(((length(group0) - 1) * sd(group0)^2 + (length(group1) - 1) * sd(group1)^2) / 
+                    (length(group0) + length(group1) - 2))
+  cohens_d <- (mean(group0) - mean(group1)) / pooled_sd
+  
+  cat("  Cohen's d (effect size):", round(cohens_d, 4), "\n")
+  cat("  Interpretation:", ifelse(abs(cohens_d) < 0.2, "negligible",
+                                  ifelse(abs(cohens_d) < 0.5, "small",
+                                         ifelse(abs(cohens_d) < 0.8, "medium", "large"))), "\n")
+}
+
+# Categorical variables by target
+
+categorical_vars_profile <- c("gender", "relevent_experience", "enrolled_university",
+                              "education_level", "major_discipline", "company_size",
+                              "company_type")
+
+for (var in categorical_vars_profile) {
+  cat("\n=== ", var, " ===\n\n")
+  
+  # Create contingency table
+  contingency <- table(data_clean[[var]], data_clean$target)
+  
+  # Calculate proportions within each category
+  prop_by_category <- prop.table(contingency, margin = 1)
+  
+  # Create detailed comparison table
+  comparison_df <- as.data.frame(contingency)
+  names(comparison_df) <- c(var, "Target", "Count")
+  
+  comparison_wide <- comparison_df %>%
+    pivot_wider(names_from = Target, values_from = Count, names_prefix = "Count_") %>%
+    mutate(
+      Total = Count_0 + Count_1,
+      Prop_Not_Looking = round(Count_0 / Total * 100, 1),
+      Prop_Looking = round(Count_1 / Total * 100, 1),
+      Looking_Rate = round(Count_1 / Total * 100, 1)
+    ) %>%
+    arrange(desc(Looking_Rate))
+  
+  print(comparison_wide)
+  
+  # Chi-square test
+  chi_test <- chisq.test(contingency)
+  
+  # Cramer's V
+  n <- sum(contingency)
+  min_dim <- min(nrow(contingency), ncol(contingency)) - 1
+  cramers_v <- sqrt(chi_test$statistic / (n * min_dim))
+  
+  cat("\nStatistical Test (Chi-square):\n")
+  cat("  Chi-square statistic:", round(chi_test$statistic, 4), "\n")
+  cat("  p-value:", format.pval(chi_test$p.value, digits = 4), "\n")
+  cat("  Significance:", ifelse(chi_test$p.value < 0.001, "***",
+                                 ifelse(chi_test$p.value < 0.01, "**",
+                                        ifelse(chi_test$p.value < 0.05, "*", "NS"))), "\n")
+  cat("  Cramer's V (effect size):", round(cramers_v, 4), "\n")
+  cat("  Interpretation:", ifelse(cramers_v < 0.1, "negligible",
+                                  ifelse(cramers_v < 0.3, "small",
+                                         ifelse(cramers_v < 0.5, "medium", "large"))), "\n")
+  
+  # Highlight categories with highest/lowest looking rates
+  if (nrow(comparison_wide) > 0) {
+    highest_cat <- as.character(comparison_wide[1, var, drop = TRUE])
+    lowest_cat <- as.character(comparison_wide[nrow(comparison_wide), var, drop = TRUE])
+    
+    cat("\nKey Findings:\n")
+    cat("  Highest 'looking' rate:", highest_cat, "(", 
+        comparison_wide$Looking_Rate[1], "%)\n")
+    cat("  Lowest 'looking' rate:", lowest_cat, "(", 
+        comparison_wide$Looking_Rate[nrow(comparison_wide)], "%)\n")
+  }
+}
+
+## Visual Comparison - Boxplots for Numeric Variables by Target
+
+# Generate boxplots for numeric variables by target
 plots_list <- list()
 for (var in numeric_vars) {
   p <- ggplot(data_clean, aes(x = factor(target), y = .data[[var]], fill = factor(target))) +
     geom_boxplot(alpha = 0.7) +
-    scale_fill_manual(values = c("0" = "steelblue", "1" = "coral")) +
+    scale_fill_manual(values = c("0" = "steelblue", "1" = "coral"),
+                     labels = c("Not Looking", "Looking")) +
     labs(title = paste(var, "by Target"),
          x = "Target",
-         y = var) +
+         y = var,
+         fill = "Job Change") +
     theme_minimal() +
-    theme(legend.position = "none")
+    theme(legend.position = "bottom")
   plots_list[[var]] <- p
 }
 
-do.call(grid.arrange, c(plots_list, ncol = 2))
+# Create a grob from the list of ggplot objects without drawing immediately
+# g_num_box <- do.call(arrangeGrob, c(plots_list, ncol = 2))
 ```
 
-## 3.3 Categorical Variables Profiling
+## 3.4 Categorical Variables Profiling
 
 ```{r categorical-profiling}
-cat("\n=== Categorical Variables Profiling ===\n\n")
-
 # Select categorical variables
 categorical_vars <- c("gender", "relevent_experience", "enrolled_university",
                       "education_level", "major_discipline", "company_size",
@@ -210,13 +325,11 @@ for (i in seq(1, length(plots_list2), by = 2)) {
 ## 4.1 Correlation Analysis (Numeric Variables)
 
 ```{r correlation-analysis}
-cat("\n=== Correlation Analysis ===\n\n")
-
 # Correlation matrix for numeric variables
 numeric_data <- data_clean[, c(numeric_vars, "target")]
 cor_matrix <- cor(numeric_data, use = "complete.obs")
 
-cat("Correlation matrix:\n")
+# Correlation matrix output
 print(round(cor_matrix, 3))
 
 # Visualize correlation matrix
@@ -252,8 +365,6 @@ abline(h = 0, lty = 2)
 ## 4.2 Categorical Variables vs Target
 
 ```{r categorical-vs-target}
-cat("\n=== Categorical Variables vs Target (Chi-square Tests) ===\n\n")
-
 # Chi-square tests
 chi_results <- data.frame(
   Variable = character(),
@@ -290,12 +401,12 @@ for (var in categorical_vars) {
 # Sort by Cramer's V (effect size)
 chi_results <- chi_results %>% arrange(desc(Cramers_V))
 
-cat("Chi-square test results (sorted by Cramer's V):\n")
+# Chi-square test results (sorted by Cramer's V)
 print(chi_results)
 
-cat("\n*** p < 0.05 (significant)\n")
-cat("*   p < 0.10 (marginally significant)\n")
-cat("NS  p >= 0.10 (not significant)\n")
+# *** p < 0.05 (significant)
+# *   p < 0.10 (marginally significant)
+# NS  p >= 0.10 (not significant)
 
 # Visualize Cramer's V
 ggplot(chi_results, aes(x = reorder(Variable, Cramers_V), y = Cramers_V, 
@@ -313,8 +424,6 @@ ggplot(chi_results, aes(x = reorder(Variable, Cramers_V), y = Cramers_V,
 ## 4.3 Proportions by Category
 
 ```{r proportions-by-category}
-cat("\n=== Target Proportions by Categorical Variables ===\n\n")
-
 # For each significant categorical variable, show proportions
 significant_vars <- chi_results %>% 
   filter(P_value < 0.05) %>% 
@@ -355,8 +464,6 @@ for (var in significant_vars[1:min(5, length(significant_vars))]) {
 ## 5.1 Continuous Variable Description (condes)
 
 ```{r condes-analysis}
-cat("\n=== Continuous Variables Description with Target (condes) ===\n\n")
-
 # Prepare data for condes
 # Convert target to factor for condes
 data_for_condes <- data_clean %>%
@@ -369,7 +476,7 @@ condes_data <- data_for_condes %>%
 # Perform condes analysis
 condes_result <- condes(condes_data, num.var = 1)
 
-cat("=== Continuous Variables Description Results ===\n\n")
+## Continuous Variables Description with Target (condes) 
 
 # Quantitative variables
 if (!is.null(condes_result$quanti)) {
@@ -396,8 +503,6 @@ if (!is.null(condes_result$category)) {
 ## 5.2 Categorical Variable Description (catdes)
 
 ```{r catdes-analysis}
-cat("\n=== Categorical Variables Description with Target (catdes) ===\n\n")
-
 # Prepare data for catdes
 catdes_data <- data_for_condes %>%
   dplyr::select(target_factor, all_of(categorical_vars))
@@ -405,7 +510,7 @@ catdes_data <- data_for_condes %>%
 # Perform catdes analysis
 catdes_result <- catdes(catdes_data, num.var = 1, proba = 0.05)
 
-cat("=== Categorical Variables Description Results ===\n\n")
+## Categorical Variables Description with Target (catdes)
 
 # Test statistics (chi-square)
 if (!is.null(catdes_result$test.chi2)) {
@@ -444,8 +549,6 @@ if (!is.null(catdes_result$quanti)) {
 ## 5.3 Visualize catdes Results
 
 ```{r catdes-visualization}
-cat("\n=== Visualizing Most Important Categorical Associations ===\n\n")
-
 # Extract most significant categories for each target level
 if (!is.null(catdes_result$category$`Not_Looking`)) {
   not_looking_top <- head(catdes_result$category$`Not_Looking`, 10)
@@ -504,210 +607,110 @@ if (!is.null(catdes_result$category$`Looking`)) {
 ## 5.4 Advanced FactoMineR Visualizations with factoextra
 
 ```{r factoextra-visualizations}
-cat("\n=== ADVANCED FACTOMINER VISUALIZATIONS ===\n\n")
+# SIMPLIFIED VERSION - Key analyses only for assignment requirements
 
-# 1. FAMD (Factor Analysis of Mixed Data) - for mixed numeric/categorical data
-cat("Performing FAMD (Factor Analysis of Mixed Data)...\n")
-cat("This simultaneously analyzes numeric and categorical variables\n\n")
+# ========== 1. FAMD (Factor Analysis of Mixed Data) ==========
+# Analyzes both numeric and categorical variables simultaneously
 
 # Prepare data for FAMD
 famd_data <- data_for_condes %>%
-  dplyr::select(target_factor, all_of(numeric_vars), all_of(categorical_vars[1:min(5, length(categorical_vars))])) %>%
-  na.omit()  # FAMD requires complete cases
+  dplyr::select(target_factor, all_of(numeric_vars), 
+                all_of(categorical_vars[1:min(5, length(categorical_vars))])) %>%
+  na.omit()
 
-cat("Data for FAMD:", nrow(famd_data), "complete observations\n")
-cat("Variables:", ncol(famd_data) - 1, "(excluding target)\n\n")
+cat("FAMD Analysis:", nrow(famd_data), "complete observations with", 
+    ncol(famd_data) - 1, "variables\n\n")
 
 # Perform FAMD
-famd_result <- FAMD(famd_data, 
-                   sup.var = 1,  # target_factor as supplementary
-                   ncp = 5,      # Number of components
-                   graph = FALSE)
+famd_result <- FAMD(famd_data, sup.var = 1, ncp = 5, graph = FALSE)
 
-cat("FAMD completed. Variance explained by first 5 dimensions:\n")
-print(famd_result$eig)
+cat("Variance explained by first 3 dimensions:\n")
+print(head(famd_result$eig, 3))
 
-# Visualize eigenvalues (scree plot)
-cat("\n1. Scree Plot - Variance Explained\n")
+# Key FAMD visualizations
 fviz_screeplot(famd_result, addlabels = TRUE, ylim = c(0, 50),
-              main = "FAMD Scree Plot - Variance Explained by Dimensions")
+              main = "FAMD - Variance Explained by Dimensions")
 
-# Visualize variables contribution
-cat("\n2. Variable Contributions to Dimension 1\n")
-fviz_contrib(famd_result, choice = "var", axes = 1, top = 15,
-            title = "Top 15 Variables Contributing to Dimension 1")
-
-cat("\n3. Variable Contributions to Dimension 2\n")
-fviz_contrib(famd_result, choice = "var", axes = 2, top = 15,
-            title = "Top 15 Variables Contributing to Dimension 2")
-
-# Variables plot (all variables)
-cat("\n4. FAMD Variables Plot\n")
-fviz_famd_var(famd_result, 
-             repel = TRUE,
-             col.var = "contrib",
-             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
-             title = "FAMD - All Variables",
-             legend.title = "Contribution")
-
-# Individuals plot colored by target
-cat("\n5. FAMD Individuals Plot (colored by target)\n")
 fviz_famd_ind(famd_result, 
-             habillage = famd_data$target_factor, # Use habillage for grouping
-             palette = c("#00AFBB", "#FC4E07"),
-             addEllipses = TRUE,
-             ellipse.level = 0.95,
-             repel = TRUE,
-             title = "FAMD - Individuals colored by Target",
-             legend.title = "Target")
+              habillage = famd_data$target_factor,
+              palette = c("#00AFBB", "#FC4E07"),
+              addEllipses = TRUE, ellipse.level = 0.95,
+              repel = FALSE, alpha.ind = 0.3,
+              title = "FAMD - Individuals by Target Group",
+              legend.title = "Target")
 
-# Quantitative variables only
-cat("\n6. FAMD - Quantitative Variables\n")
-fviz_famd_var(famd_result, "quanti.var", 
-             col.var = "contrib",
-             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
-             repel = TRUE,
-             title = "FAMD - Quantitative Variables")
-
-# Qualitative variables only
-cat("\n7. FAMD - Qualitative Variables\n")
-fviz_famd_var(famd_result, "quali.var",
-             col.var = "contrib",
-             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
-             repel = TRUE,
-             title = "FAMD - Qualitative Variables")
-
-# 2. MCA (Multiple Correspondence Analysis) - for categorical variables only
-cat("\n\n=== MCA (Multiple Correspondence Analysis) for Categorical Variables ===\n\n")
+# ========== 2. MCA (Multiple Correspondence Analysis) ==========
+# For categorical variables only
 
 mca_data <- data_for_condes %>%
   dplyr::select(target_factor, all_of(categorical_vars[1:min(6, length(categorical_vars))])) %>%
   na.omit()
 
-cat("Data for MCA:", nrow(mca_data), "complete observations\n")
-cat("Categorical variables:", ncol(mca_data) - 1, "\n\n")
+cat("\nMCA Analysis:", nrow(mca_data), "observations with", 
+    ncol(mca_data) - 1, "categorical variables\n\n")
 
-# Perform MCA (without sup.var parameter - MCA doesn't support it)
-mca_result <- MCA(mca_data,
-                 quali.sup = 1,  # target as supplementary qualitative variable
-                 ncp = 5,
-                 graph = FALSE)
+mca_result <- MCA(mca_data, quali.sup = 1, ncp = 5, graph = FALSE)
 
-cat("MCA completed. Variance explained:\n")
-print(mca_result$eig)
+cat("Variance explained by first 3 dimensions:\n")
+print(head(mca_result$eig, 3))
 
-# MCA scree plot
-cat("\n8. MCA Scree Plot\n")
+# Key MCA visualizations
 fviz_screeplot(mca_result, addlabels = TRUE,
-              main = "MCA Scree Plot - Variance Explained")
+              main = "MCA - Variance Explained")
 
-# MCA variables plot
-cat("\n9. MCA Variables Plot\n")
-fviz_mca_var(mca_result, 
-            col.var = "contrib",
-            gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
-            repel = TRUE,
-            title = "MCA - Categorical Variables")
-
-# MCA individuals colored by target
-cat("\n10. MCA Individuals (colored by target)\n")
 fviz_mca_ind(mca_result,
             col.ind = mca_data$target_factor,
             palette = c("#00AFBB", "#FC4E07"),
-            addEllipses = TRUE,
-            ellipse.level = 0.95,
-            repel = FALSE,  # Too many points
-            alpha.ind = 0.3,
-            title = "MCA - Individuals colored by Target")
+            addEllipses = TRUE, ellipse.level = 0.95,
+            repel = FALSE, alpha.ind = 0.2,
+            title = "MCA - Individuals by Target Group")
 
-# Contribution of categories to dimensions
-cat("\n11. MCA - Category Contributions to Dim 1 & 2\n")
-fviz_contrib(mca_result, choice = "var", axes = 1:2, top = 20,
-            title = "Top 20 Category Contributions to Dimensions 1-2")
-
-# 3. Dimension description using dimdesc
-cat("\n\n=== Dimension Description (dimdesc) ===\n\n")
-
-# Describe FAMD dimensions
-famd_dimdesc <- dimdesc(famd_result, axes = 1:3)
-
-cat("Description of FAMD Dimension 1:\n")
-cat("\nQuantitative variables:\n")
-if (!is.null(famd_dimdesc$Dim.1$quanti)) {
-  print(head(famd_dimdesc$Dim.1$quanti, 10))
-}
-
-cat("\nQualitative variables:\n")
-if (!is.null(famd_dimdesc$Dim.1$quali)) {
-  print(head(famd_dimdesc$Dim.1$quali, 10))
-}
-
-cat("\n\nDescription of FAMD Dimension 2:\n")
-cat("\nQuantitative variables:\n")
-if (!is.null(famd_dimdesc$Dim.2$quanti)) {
-  print(head(famd_dimdesc$Dim.2$quanti, 10))
-}
-
-cat("\nQualitative variables:\n")
-if (!is.null(famd_dimdesc$Dim.2$quali)) {
-  print(head(famd_dimdesc$Dim.2$quali, 10))
-}
-
-# 4. PCA for numeric variables only (additional analysis)
-cat("\n\n=== PCA (Principal Component Analysis) for Numeric Variables ===\n\n")
+# ========== 3. PCA (Principal Component Analysis) ==========
+# For numeric variables only
 
 pca_data <- data_for_condes %>%
   dplyr::select(all_of(numeric_vars)) %>%
   na.omit()
 
-cat("Data for PCA:", nrow(pca_data), "observations\n")
-cat("Numeric variables:", ncol(pca_data), "\n\n")
+cat("\nPCA Analysis:", nrow(pca_data), "observations with", 
+    ncol(pca_data), "numeric variables\n\n")
 
-# Perform PCA
-pca_result <- PCA(pca_data, 
-                 ncp = min(5, ncol(pca_data)),
-                 graph = FALSE)
+pca_result <- PCA(pca_data, ncp = min(5, ncol(pca_data)), graph = FALSE)
 
-cat("PCA completed. Variance explained:\n")
-print(pca_result$eig)
+cat("Variance explained by first 3 components:\n")
+print(head(pca_result$eig, 3))
 
-# PCA scree plot
-cat("\n12. PCA Scree Plot\n")
+# Key PCA visualizations
 fviz_screeplot(pca_result, addlabels = TRUE,
-              main = "PCA Scree Plot - Numeric Variables Only")
+              main = "PCA - Variance Explained")
 
-# PCA variables plot
-cat("\n13. PCA Variables (correlation circle)\n")
 fviz_pca_var(pca_result,
             col.var = "contrib",
             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
             repel = TRUE,
-            title = "PCA - Numeric Variables Correlation Circle")
+            title = "PCA - Variable Correlations")
 
-# PCA biplot
-cat("\n14. PCA Biplot\n")
-fviz_pca_biplot(pca_result,
-               repel = TRUE,
-               col.var = "#FC4E07",
-               col.ind = "#00AFBB",
-               alpha.ind = 0.3,
-               title = "PCA Biplot - Individuals and Variables")
+# ========== 4. Dimension Interpretation ==========
 
-# Variable contributions to PC1 and PC2
-cat("\n15. Variable Contributions to PC1\n")
-fviz_contrib(pca_result, choice = "var", axes = 1, top = 10,
-            title = "Top 10 Variables Contributing to PC1")
+# FAMD dimension description
+famd_dimdesc <- dimdesc(famd_result, axes = 1:2)
 
-cat("\n16. Variable Contributions to PC2\n")
-fviz_contrib(pca_result, choice = "var", axes = 2, top = 10,
-            title = "Top 10 Variables Contributing to PC2")
+cat("\n=== FAMD Dimension 1 - Most Important Variables ===\n")
+if (!is.null(famd_dimdesc$Dim.1$quanti)) {
+  cat("Quantitative:\n")
+  print(head(famd_dimdesc$Dim.1$quanti, 5))
+}
+if (!is.null(famd_dimdesc$Dim.1$quali)) {
+  cat("\nQualitative:\n")
+  print(head(famd_dimdesc$Dim.1$quali, 5))
+}
 
-# Save FAMD and MCA results for potential use
+# Save results for potential use
 saveRDS(famd_result, "outputs/famd_result.rds")
 saveRDS(mca_result, "outputs/mca_result.rds")
 saveRDS(pca_result, "outputs/pca_result.rds")
 
-cat("\n\nFactoMineR analysis objects saved to outputs/\n")
+cat("\nFactoMineR analyses completed and saved.\n")
 ```
 
 # 6. Feature Importance Summary
@@ -715,8 +718,6 @@ cat("\n\nFactoMineR analysis objects saved to outputs/\n")
 ## 6.1 Numeric Variables Ranking
 
 ```{r numeric-ranking}
-cat("\n=== Numeric Variables Importance Ranking ===\n\n")
-
 # Combine different metrics
 numeric_importance <- data.frame(
   Variable = names(target_cor),
@@ -741,7 +742,7 @@ numeric_importance <- numeric_importance %>%
   ) %>%
   arrange(desc(Composite_Score))
 
-cat("Numeric variables ranked by importance:\n")
+# Numeric variables ranked by importance
 print(numeric_importance)
 
 # Visualize
@@ -760,7 +761,7 @@ ggplot(numeric_importance, aes(x = reorder(Variable, Composite_Score),
 ## 6.2 Categorical Variables Ranking
 
 ```{r categorical-ranking}
-cat("\n=== Categorical Variables Importance Ranking ===\n\n")
+# Categorical Variables Importance Ranking
 
 # Use chi-square results
 categorical_importance <- chi_results %>%
@@ -771,7 +772,7 @@ categorical_importance <- chi_results %>%
   ) %>%
   arrange(desc(Composite_Score))
 
-cat("Categorical variables ranked by importance:\n")
+# Categorical variables ranked by importance
 print(categorical_importance)
 
 # Visualize
@@ -790,8 +791,6 @@ ggplot(categorical_importance, aes(x = reorder(Variable, Composite_Score),
 # 7. Feature Selection Recommendations
 
 ```{r feature-selection}
-cat("\n=== Feature Selection Recommendations ===\n\n")
-
 # Select features based on statistical significance and importance
 
 # Numeric features
@@ -828,11 +827,9 @@ cat("\nDimensions of dataset with selected features:",
 
 # Save selected features
 saveRDS(selected_features, "selected_features.rds")
-cat("\nSelected features list saved to: selected_features.rds\n")
 
 # Save dataset with selected features
 saveRDS(data_selected, "data_selected_features.rds")
-cat("Dataset with selected features saved to: data_selected_features.rds\n")
 
 # Create directory for outputs if it doesn't exist
 if (!dir.exists("outputs")) dir.create("outputs")
@@ -842,7 +839,6 @@ if (!dir.exists("outputs/figures")) dir.create("outputs/figures")
 cat("\nSaving figures for report...\n")
 
 # 1. Target distribution plot
-png("outputs/figures/target_distribution.png", width = 800, height = 600, res = 120)
 target_df <- data.frame(
   Category = c("Not Looking", "Looking"),
   Count = as.numeric(target_table),
@@ -861,10 +857,8 @@ p <- ggplot(target_df, aes(x = Category, y = Count, fill = Category)) +
         plot.title = element_text(hjust = 0.5, face = "bold"),
         plot.subtitle = element_text(hjust = 0.5))
 print(p)
-dev.off()
 
 # 2. Correlation matrix
-png("outputs/figures/correlation_matrix.png", width = 800, height = 800, res = 120)
 cor_vars <- c(numeric_vars, "target")
 cor_data <- data_clean %>%
   dplyr::select(all_of(cor_vars)) %>%
@@ -876,10 +870,9 @@ corrplot(cor_matrix, method = "color", type = "upper",
          col = colorRampPalette(c("#6D1A36", "white", "#2E86AB"))(200),
          title = "Correlation Matrix",
          mar = c(0,0,2,0))
-dev.off()
+
 
 # 3. Feature importance ranking
-png("outputs/figures/feature_importance.png", width = 1000, height = 600, res = 120)
 
 # Standardize columns before combining
 numeric_feat <- numeric_importance %>% 
@@ -904,10 +897,8 @@ p <- ggplot(all_features, aes(x = reorder(Variable, Composite_Score), y = Compos
   theme(plot.title = element_text(hjust = 0.5, face = "bold"),
         legend.position = "bottom")
 print(p)
-dev.off()
 
 # 4. Categorical variables by target
-png("outputs/figures/categorical_by_target.png", width = 1200, height = 1000, res = 120)
 key_vars <- c("relevent_experience", "education_level", "company_type", "enrolled_university")
 plot_list_cat <- list()
 
@@ -933,8 +924,14 @@ for (var in key_vars) {
   
   plot_list_cat[[var]] <- p
 }
-do.call(grid.arrange, c(plot_list_cat, ncol = 2))
-dev.off()
+
+for (i in seq(1, length(plot_list_cat), by = 2)) {
+  if (i + 1 <= length(plot_list_cat)) {
+    grid.arrange(plot_list_cat[[i]], plot_list_cat[[i + 1]], ncol = 2)
+  } else {
+    print(plot_list_cat[[i]])
+  }
+}
 
 # Save profiling summary
 profiling_summary <- list(
@@ -949,13 +946,11 @@ profiling_summary <- list(
 )
 
 saveRDS(profiling_summary, "outputs/profiling_summary.rds")
-cat("Profiling summary saved to: outputs/profiling_summary.rds\n")
 ```
 
 # 8. Multicollinearity Check
 
 ```{r multicollinearity}
-cat("\n=== Multicollinearity Check for Numeric Variables ===\n\n")
 
 # Check VIF (Variance Inflation Factor) for selected numeric variables
 if (length(selected_numeric) > 1) {
@@ -966,13 +961,13 @@ if (length(selected_numeric) > 1) {
   # Calculate VIF
   vif_values <- vif(model_vif)
   
-  cat("VIF values for selected numeric variables:\n")
+  # VIF values for selected numeric variables:
   print(vif_values)
   
-  cat("\nInterpretation:\n")
-  cat("- VIF < 5: No multicollinearity concern\n")
-  cat("- VIF 5-10: Moderate multicollinearity\n")
-  cat("- VIF > 10: High multicollinearity (consider removing variable)\n\n")
+  # Interpretation:
+  # VIF < 5: No multicollinearity concern
+  # VIF 5-10: Moderate multicollinearity
+  # VIF > 10: High multicollinearity (consider removing variable)
   
   if (any(vif_values > 10)) {
     cat("WARNING: High multicollinearity detected for:\n")
@@ -1007,26 +1002,25 @@ if (length(selected_numeric) > 1) {
 # 9. Summary and Key Findings
 
 ```{r summary}
-cat("\n=== PROFILING AND FEATURE SELECTION SUMMARY ===\n\n")
 
-cat("1. TARGET VARIABLE:\n")
+# Target variable distribution
 cat("   - Distribution: Imbalanced (", round(target_prop[1] * 100, 1), "% vs ", 
     round(target_prop[2] * 100, 1), "%)\n", sep = "")
 cat("   - This will require attention during modeling (e.g., class weights, SMOTE)\n\n")
 
-cat("2. NUMERIC VARIABLES:\n")
+# Numeric variables summary
 cat("   - Total numeric variables analyzed:", length(numeric_vars), "\n")
 cat("   - Selected numeric features:", length(selected_numeric), "\n")
 cat("   - Most important numeric features:\n")
 print(head(numeric_importance$Variable, 3))
 
-cat("\n3. CATEGORICAL VARIABLES:\n")
+# Categorical variables summary
 cat("   - Total categorical variables analyzed:", length(categorical_vars), "\n")
 cat("   - Selected categorical features:", length(selected_categorical), "\n")
 cat("   - Most important categorical features:\n")
 print(head(categorical_importance$Variable, 3))
 
-cat("\n4. KEY ASSOCIATIONS FOUND:\n")
+# Key associations
 cat("   - Numeric variables with significant t-test:\n")
 significant_numeric <- numeric_importance %>% filter(P_value < 0.05)
 print(significant_numeric$Variable)
@@ -1035,7 +1029,7 @@ cat("\n   - Categorical variables with significant chi-square:\n")
 significant_categorical <- categorical_importance %>% filter(P_value < 0.05)
 print(significant_categorical$Variable)
 
-cat("\n5. MULTICOLLINEARITY:\n")
+# Multicollinearity summary
 if (exists("vif_values")) {
   if (any(vif_values > 10)) {
     cat("   - HIGH multicollinearity detected - consider removing some variables\n")
@@ -1046,28 +1040,7 @@ if (exists("vif_values")) {
   }
 }
 
-cat("\n6. RECOMMENDATIONS FOR MODELING:\n")
-cat("   - Start with selected features (", length(selected_features$all), " features)\n", sep = "")
-cat("   - Consider addressing class imbalance\n")
-cat("   - Use GLM with both numeric and categorical predictors\n")
-cat("   - Test interactions between top features\n")
-cat("   - Monitor for multicollinearity if VIF values are concerning\n")
-
-cat("\n7. FILES SAVED:\n")
-cat("   - selected_features.rds: List of selected features\n")
-cat("   - data_selected_features.rds: Dataset with selected features only\n")
 ```
-
-# Next Steps
-
-The profiling and feature selection process is complete. Key deliverables:
-
-1. **Comprehensive profiling** of all variables (univariate and bivariate)
-2. **Statistical tests** to identify significant associations with target
-3. **FactoMineR analysis** using `condes()` and `catdes()` for detailed variable descriptions
-4. **Feature importance ranking** based on multiple criteria
-5. **Feature selection** based on statistical significance and importance scores
-6. **Multicollinearity assessment** using VIF
 
 **Ready for modeling:**
 - Selected features are saved in `selected_features.rds`
