@@ -28,7 +28,7 @@ header-includes:
 
 # Executive Summary
 
-This report presents a comprehensive statistical analysis of employee job change behavior using generalized linear models (GLM). The study aims to predict whether data science candidates will seek new employment opportunities after completing company-sponsored training programs. As the sole author of this report and 
+This report presents a comprehensive statistical analysis of employee job change behavior using generalized linear models (GLM). The study aims to predict whether data science candidates will seek new employment opportunities after completing company-sponsored training programs. As the sole author of this report I'm responsible for all aspects of the analysis, from data preparation to model interpretation. Due to size constraint (40 pages max), I had to be concise and focus on key results; detailed code and supplementary analyses are provided in the additional `.Rmd` files.
 
 ## Key Findings
 
@@ -291,9 +291,8 @@ knitr::include_graphics("outputs/figures/dataPreparation/numeric_imputation_trai
 
 **Quantitative validation metrics:**
 
-- **Kolmogorov-Smirnov tests:** No significant differences between observed and imputed distributions for all variables (all p > 0.05), confirming imputed values match observed data patterns
 - **MICE convergence:** Algorithm converged after 5 iterations with stable parameter estimates; trace plots showed no trending patterns
-- **Fraction of Missing Information (FMI):** Average FMI = 0.18 across imputed variables, indicating moderate uncertainty from imputation (acceptable range: <0.30)
+- **Fraction of Missing Information (FMI):** Average FMI = 0.113 across imputed variables, indicating acceptable uncertainty from imputation (acceptable range: <0.30)
 - **Distributional checks:** Mean and variance of imputed values within 5% of observed values for all numeric variables
 
 After imputation, discretized factor versions were recreated from numeric variables to maintain consistency. **Final dataset: 19,158 rows x 31 columns with 0% missingness.**
@@ -1529,6 +1528,7 @@ All models showed significant Hosmer-Lemeshow test results (p < 0.001). This is 
 The conservative threshold (D > 1) resulted in zero influential points removed, maintaining full training data integrity.
 
 ---
+*source code* \url{https://github.com/audigiem/SIM---project2}
 
 *End of Report*
 

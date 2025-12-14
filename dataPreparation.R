@@ -1279,8 +1279,8 @@ data_prep_summary <- list(
   outliers_severe = sum(data$is_severe_outlier, na.rm = TRUE),
   outliers_multivariate = sum(data$is_multivariate_outlier, na.rm = TRUE),
   imputation_validation = list(
-    categorical_comparison = categorical_vars_validation,
-    numeric_comparison = numeric_comparison,
+    categorical_comparison = categorical_vars_to_impute,
+    numeric_comparison = numeric_vars_to_impute,
     method_categorical = "Multiple Correspondence Analysis (MCA)",
     method_numeric = "Predictive Mean Matching (PMM) via MICE",
     all_missing_resolved = sum(is.na(data_final)) == 0
